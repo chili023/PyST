@@ -322,6 +322,111 @@ class OrdnerImport(unittest.TestCase):
         self.assertEqual(len(b.importiert), 1)
 
 
+class OrdnerImportFahrzeuge(unittest.TestCase):
+    """Fahrzeuge und Setups aus den Ordnernamen: Vorschlag je oberstem Ordner, Anlegen, Wiederverwenden, Notizen,
+    Wasted Spark aus den Läufen, Dialog mit Haken und Spalte."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="pyst-ordner-fz-")
+        self.db = Database(os.path.join(self.tmp, "daten", "pyst.db"))
+        self.ordner = o = os.path.join(self.tmp, "PST Läufe")
+        ziel = {0: ("RS125", "RS125_Chris"), 1: ("RS125", "RS125_SR1", "Gianelli", "langer Flansch"),
+                2: ("RS125", "RS125_SR1"), 3: ("CRF450_SM", "220517"), 4: ("YZF", "Andi RJ27", "Akra"),
+                5: ()}
+        self.pfade = {}
+        for i, teile in ziel.items():
+            os.makedirs(os.path.join(o, *teile), exist_ok=True)
+            self.pfade[i] = os.path.join(o, *teile, XMLS[i])
+            shutil.copy2(os.path.join(DATA, XMLS[i]), self.pfade[i])
+        os.makedirs(os.path.join(o, "YZF", "Sam RJ27"))
+        shutil.copy2(os.path.join(DATA, XMLS[0]), os.path.join(o, "YZF", "Sam RJ27", "kopie.xml"))   # doppelt
+        for teile in (("RS125", "RS125_SR1", "Vergleich.pdf"), ("RS125", "RS125_SR1", "Gianelli", "langer Flansch",
+                                                              "log.mlg")):
+            with open(os.path.join(o, *teile), "w") as fh:
+                fh.write("x")
+
+    def tearDown(self):
+        self.db.con.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_zuordnung_anlegen_und_wiederverwenden(self):
+        from pyst.db import WASTED_SPARK
+        funde = oi.suchen(self.db, self.ordner)
+        f = {os.path.relpath(x.pfad, self.ordner): x for x in funde}
+        rel = lambda i: os.path.relpath(self.pfade[i], self.ordner)
+        ebenen = oi.ebenen_vorschlag([x for x in funde if x.importierbar], self.ordner)
+        self.assertEqual(ebenen, {"RS125": oi.EBENE_UNTERORDNER, "YZF": oi.EBENE_UNTERORDNER,
+                                  "CRF450_SM": oi.EBENE_ORDNER})          # 220517 ist ein Messtag, kein Fahrzeug
+        z = lambda i, e=ebenen: oi.ordner_zuordnung(f[rel(i)], self.ordner, e)
+        self.assertEqual(z(0), ("RS125_Chris", ""))
+        self.assertEqual(z(1), ("RS125_SR1", "Gianelli / langer Flansch"))
+        self.assertEqual(z(2), ("RS125_SR1", ""))
+        self.assertEqual(z(3), ("CRF450_SM", "220517"))
+        self.assertEqual(z(4), ("YZF Andi RJ27", "Akra"))
+        self.assertEqual(z(5), ("", ""))
+        self.assertEqual(z(1, {}), ("RS125", "RS125_SR1 / Gianelli / langer Flansch"))   # der Ordner selbst
+        vid0 = self.db.save_vehicle({"modell": "Sammelkiste"})
+        self.db.save_vehicle({"modell": "rs125_chris"})                     # gibt es schon (Gross/Klein egal)
+        wahl = [x for x in funde if x.vorgewaehlt]
+        self.assertEqual(len(wahl), 6)                                       # die Kopie ist doppelt
+        b = oi.importieren(self.db, wahl, vid0, None,
+                           aus_ordnern=lambda x: oi.ordner_zuordnung(x, self.ordner, ebenen), basis=self.ordner)
+        self.assertEqual((len(b.importiert), b.fehler), (6, []))
+        self.assertEqual(sorted(b.fahrzeuge_neu), ["CRF450_SM", "RS125_SR1", "YZF Andi RJ27"])
+        self.assertEqual(sorted(b.setups_neu), ["CRF450_SM › 220517", "RS125_SR1 › Gianelli / langer Flansch",
+                                                "YZF Andi RJ27 › Akra"])
+        fz = {r["name"]: r["id"] for r in self.db.vehicles()}
+        lauf = lambda i: self.db.con.execute("SELECT r.vehicle_id, r.setup_id FROM runs r WHERE r.id=?",
+                                             (dict(b.importiert)[self.pfade[i]],)).fetchone()
+        self.assertEqual(tuple(lauf(0)), (fz["rs125_chris"], None))          # vorhandenes Fahrzeug, kein Setup
+        self.assertEqual(tuple(lauf(5)), (vid0, None))                       # ohne Unterordner: feste Zuordnung
+        v, s = lauf(1)
+        self.assertEqual(v, fz["RS125_SR1"])
+        setup = self.db.setup(s)
+        self.assertEqual(setup["name"], "Gianelli / langer Flansch")
+        self.assertIn(os.path.join("RS125", "RS125_SR1", "Gianelli", "langer Flansch"), setup["notiz"])
+        self.assertIn("log.mlg", setup["notiz"])
+        self.assertIs(setup[WASTED_SPARK], True)                             # Zündung 1 Imp/U in den Läufen
+        self.assertIn("Vergleich.pdf", self.db.vehicle(v)["notiz"])
+        self.assertEqual(tuple(lauf(2)), (v, None))
+        kurz, lang = oi.bericht_text(b, self.ordner)
+        self.assertIn("Neu angelegt: 3 Fahrzeug(e), 3 Setup(s)", kurz)
+        self.assertIn("NEUE SETUPS", lang)
+        # zweiter Import: nichts neu, nichts doppelt angelegt
+        zweit = oi.suchen(self.db, self.ordner)
+        self.assertFalse([x for x in zweit if x.vorgewaehlt])
+        b2 = oi.importieren(self.db, [x for x in zweit if x.importierbar and not x.doppelt],
+                            aus_ordnern=lambda x: oi.ordner_zuordnung(x, self.ordner, ebenen), basis=self.ordner)
+        self.assertEqual((b2.fahrzeuge_neu, b2.setups_neu), ([], []))
+        self.assertEqual(len(self.db.vehicles()), 5)
+
+    def test_dialog_haken_spalte_und_umstellen(self):
+        funde = oi.suchen(self.db, self.ordner)
+        d = oi.OrdnerImportDialog(funde, self.ordner, self.db)
+        d.show()
+        pump(0.05)
+        self.assertTrue(d.aus_ordnern.isChecked())                           # Sammlung mit mehreren Ordnern
+        self.assertTrue(d.ebenen_tab.isVisible())
+        self.assertFalse(d.liste.isColumnHidden(d.SP_ZIEL))
+        text = {os.path.relpath(x.pfad, self.ordner): it.text(d.SP_ZIEL) for it, x in zip(d._items(), d.funde)}
+        rel = lambda i: os.path.relpath(self.pfade[i], self.ordner)
+        self.assertEqual(text[rel(1)], "RS125_SR1 › Gianelli / langer Flansch")
+        self.assertEqual(text[rel(5)], "wie unten gewählt")
+        d.ebenen_wahl["RS125"].setCurrentIndex(d.ebenen_wahl["RS125"].findData(oi.EBENE_ORDNER))
+        it = next(it for it, x in zip(d._items(), d.funde) if x.pfad == self.pfade[1])
+        self.assertEqual(it.text(d.SP_ZIEL), "RS125 › RS125_SR1 / Gianelli / langer Flansch")
+        self.assertEqual(d.ordner_regel()(d.funde[d._items().index(it)]),
+                         ("RS125", "RS125_SR1 / Gianelli / langer Flansch"))
+        d.aus_ordnern.setChecked(False)
+        self.assertIsNone(d.ordner_regel())
+        self.assertTrue(d.liste.isColumnHidden(d.SP_ZIEL))
+        self.assertFalse(d.ebenen_tab.isVisible())
+        d.reject()
+        einzel = oi.OrdnerImportDialog([x for x in funde if "CRF450" in x.pfad], self.ordner, self.db)
+        self.assertFalse(einzel.aus_ordnern.isChecked())                     # nur ein Ordner: wie bisher
+        einzel.reject()
+
+
 class OrdnerImportFenster(unittest.TestCase):
     """Ablauf aus dem Hauptfenster: Menue Datei, Knopf der Auswertung, Vorschau-Dialog, Zuordnung, Ergebnis."""
 
