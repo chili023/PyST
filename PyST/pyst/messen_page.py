@@ -68,6 +68,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import analog, mittelwert, tasten, theme
 from .abgleich_dialog import AbgleichDialog, skala_bereich
+from .einst_widgets import WastedSpark
 from .bg import wait_in_thread, waiting
 from .channels import fault_text, lambda_from_afr
 from .db import (ART_LAUF, ECU_PREFIX, LIVE_KANAELE, LIVE_MAX, LIVE_STANDARD, MESSPLAETZE, SCHNELLWERT_MAX,
@@ -1798,6 +1799,36 @@ class LaufFertig(SetupFenster):
         self.notiz.end(False)
 
 
+# =============================================================================================== Lambda-Knopf
+LAMBDA_KNOPF = "Lambda ein"
+LAMBDA_KNOPF_BREITE = 136                    # „Lambda aus 2:00“ passt, der Text ändert die Zeile nicht
+
+
+def lambda_knopf(lam) -> Tuple[str, str, str, bool]:
+    """(Text, Tooltip, Stufe, bedienbar) des Knopfs „Lambda ein/aus“ auf der Messen-Seite. lam = basis.LambdaStatus
+    oder None (keine Basis). Ein = „#LAMBDA HAND“: heizen ohne Zange und bei stehender Rolle, die Basis schaltet
+    nach 2 min ohne Motor auf Bereitschaft zurück. Aus = „#LAMBDA 0“."""
+    if lam is None or not lam.known:
+        return (LAMBDA_KNOPF, "Lambda-Heizung: PST Basis nicht verbunden" if lam is None else
+                "Lambda-Heizung: Basis-Firmware ab 0.2.2 nötig", "", False)
+    if lam.st == "heizt" or lam.hand:
+        ohne_motor = lam.hand and not lam.motor
+        text = f"Lambda aus {lam.hand_s // 60}:{lam.hand_s % 60:02d}" if ohne_motor else "Lambda aus"
+        tip = ("Sonde heizt ohne erkannten Motor, noch " + f"{lam.hand_s // 60}:{lam.hand_s % 60:02d} min. " if ohne_motor
+               else "Sonde heizt, Motor läuft. ") + "Klick: Heizung aus."
+        if lam.low_voltage:
+            return text, "12 V zu niedrig: Die Sonde heizt nicht. Klick: Heizung aus.", theme.FEHLER, True
+        return text, tip, theme.GUT if lam.st == "heizt" else theme.WARNUNG, True
+    tip = ("Lambda-Heizung einschalten, auch ohne Zange und bei stehender Rolle: Die Basis heizt 2 min ohne erkannten "
+           "Motor, mit Motor (Rolle oder Zündung) läuft sie normal weiter.\n"
+           "Nur bei laufendem, warmem Motor einschalten: Kondenswasser im kalten Auspuff kann die Sonde zerstören.")
+    if lam.st == "scharf":
+        tip = "Sonde ist bereit (Vorheizen), " + lam.detail + ".\n" + tip
+    elif lam.detail:
+        tip = "Zuletzt: " + lam.detail + ".\n" + tip
+    return LAMBDA_KNOPF, tip, theme.WARNUNG if lam.st == "scharf" else "", True
+
+
 # =============================================================================================== Lauf-Einstellungen
 LAUF_FELDER = (("ratio", "Übersetzung nKW/nRolle"), ("ma_s", "Gleitender Mittelwert [s]"),
                ("dq_s", "Differenzenquotient ± [s]"), ("ma", "Gleitender Mittelwert [Punkte]"),
@@ -1927,34 +1958,59 @@ class LaufEinstellungen(QtWidgets.QFrame):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 10)
         lay.setSpacing(6)
+        # ganz oben: Wasted Spark (Zündung [Imp/U] 1 oder 0,5), wird im Setup gespeichert
+        lay.addWidget(abschnitt("ZÜNDUNG"))
+        self.wasted = WastedSpark(seite.fields["imp"])
+        self.wasted.setStyleSheet("font-weight: 600;")
+        lay.addWidget(self.wasted)
         lay.addWidget(abschnitt("ÜBERSETZUNG  nKW/nRolle"))
+        # Aufbau: oben Manuell (Wert eintragen oder von Hand abgleichen), darunter Automatik (Funkenmessung jedes
+        # Laufs, einmal einmessen, Wasted Spark). Die Art bleibt die Einstellung „uebersetzung_art“ (hand | funken).
         self.art: Dict[str, QtWidgets.QRadioButton] = {}
         self._gruppe = QtWidgets.QButtonGroup(self)
-        texte_art = {"hand": "von Hand (Wert eintragen oder einmessen)",
-                     "funken": "Funkenmessung (aus Zündung/Rolle jedes Laufs)"}
+        texte_art = {"hand": "Manuell", "funken": "Automatik: Funkenmessung (aus Zündung/Rolle jedes Laufs)"}
         for art, text in UEBERSETZUNG_ARTEN:
             rb = QtWidgets.QRadioButton(texte_art.get(art, text))
             rb.setToolTip(UEBERSETZUNG_TIP)
+            rb.setStyleSheet("font-weight: 600;")
             self._gruppe.addButton(rb)
             rb.toggled.connect(lambda an, art=art: an and self._art_gewaehlt(art))
-            lay.addWidget(rb)
             self.art[art] = rb
         self.spins: Dict[str, QtWidgets.QDoubleSpinBox] = {}
+        einzug = 22                                 # unter dem Text der Auswahlknöpfe
+
+        lay.addWidget(self.art["hand"])
         row = QtWidgets.QHBoxLayout()
+        row.setContentsMargins(einzug, 0, 0, 0)
         self.ratio_label = QtWidgets.QLabel("Übersetzung")
         row.addWidget(self.ratio_label)
         row.addWidget(self._spiegel("ratio"))
-        self.b_einmessen = QtWidgets.QPushButton("Übersetzung einmessen …")
-        self.b_einmessen.setToolTip("Übersetzung bei konstanter Drehzahl aus Zündung oder rusEFI einmessen")
-        self.b_einmessen.clicked.connect(self._einmessen)
-        row.addWidget(self.b_einmessen)
-        self.b_abgleich = QtWidgets.QPushButton("Live abgleichen …")
+        row.addWidget(QtWidgets.QLabel("oder"))
+        self.b_abgleich = QtWidgets.QPushButton("Von Hand abgleichen …")
         self.b_abgleich.setToolTip("Übersetzung von Hand live abgleichen: PST-Drehzahl (Rolle × Übersetzung) mit dem "
                                    "Drehzahlmesser des Motorrads vergleichen und mit Pfeilen verstellen")
         self.b_abgleich.clicked.connect(self._live_abgleich)
         row.addWidget(self.b_abgleich)
         row.addStretch(1)
         lay.addLayout(row)
+
+        lay.addSpacing(4)
+        lay.addWidget(self.art["funken"])
+        for art, rb in self.art.items():            # weitere Arten (heute keine) hinten an
+            if art not in ("hand", "funken"):
+                lay.addWidget(rb)
+        auto = QtWidgets.QVBoxLayout()
+        auto.setContentsMargins(einzug, 0, 0, 0)
+        auto.setSpacing(4)
+        arow = QtWidgets.QHBoxLayout()
+        self.b_einmessen = QtWidgets.QPushButton("Übersetzung einmessen …")
+        self.b_einmessen.setToolTip("Einmal bei konstanter Drehzahl aus Zündung oder rusEFI einmessen; der Wert steht "
+                                    "danach oben bei Manuell")
+        self.b_einmessen.clicked.connect(self._einmessen)
+        arow.addWidget(self.b_einmessen)
+        arow.addStretch(1)
+        auto.addLayout(arow)
+        lay.addLayout(auto)
         self.art_hinweis = QtWidgets.QLabel("")
         self.art_hinweis.setWordWrap(True)
         theme.rolle(self.art_hinweis, "neben")
@@ -2064,9 +2120,10 @@ class LaufEinstellungen(QtWidgets.QFrame):
         s = self.seite
         funken = (s.ratio_art.currentData() or "hand") == "funken"
         self.ratio_label.setText("Startwert" if funken else "Übersetzung")
-        self.art_hinweis.setText("Wird nach jedem Lauf aus Zündung/Rolle bestimmt und übernommen; bis dahin rechnen "
-                                 "Live-Kurve und Laufgrenzen mit dem Startwert." if funken else
-                                 "Gilt für jeden Lauf, bis sie geändert oder neu eingemessen wird.")
+        self.art_hinweis.setText("Automatik: Die Übersetzung wird nach jedem Lauf aus Zündung/Rolle bestimmt und "
+                                 "übernommen; bis dahin rechnen Live-Kurve und Laufgrenzen mit dem Startwert oben."
+                                 if funken else
+                                 "Manuell: Der Wert gilt für jeden Lauf, bis er geändert oder neu eingemessen wird.")
         self.filter_hinweis.setText(s.filter_label.text())
         self.b_standard.setEnabled(filter_text(s) != "Standard")
 
@@ -2177,10 +2234,15 @@ class MessenMixin:
         kopf.add(self.zustand, 3, breite=260, gruppe=rechts)     # bei Platzmangel nicht zuerst auf 190
         # Knoepfe: Trennen/Verbinden | Lauf-Einstellungen … | START (im Lauf: Abbrechen bzw. Ausrollen beenden)
         self.connect_main = QtWidgets.QPushButton("Verbinden")
+        # Lambda ein/aus: heizt die Sonde auch ohne Zange und bei stehender Rolle, die Basis begrenzt das auf 2 min
+        self.lambda_btn = QtWidgets.QPushButton(LAMBDA_KNOPF)
+        self.lambda_btn.setAccessibleName("Lambda-Heizung")
+        self.lambda_btn.setEnabled(False)
         self.lauf_btn = LaufKnopf()
         self.start_btn = QtWidgets.QPushButton(START_TEXT)
         # feste Mindestbreiten: der Text im Lauf („Abbrechen (Esc)“) aendert die Zeile nicht (kein Umbruch im Lauf)
-        for b, breite in ((self.connect_main, 90), (self.lauf_btn, 0), (self.start_btn, 130)):
+        for b, breite in ((self.connect_main, 90), (self.lambda_btn, LAMBDA_KNOPF_BREITE), (self.lauf_btn, 0),
+                          (self.start_btn, 130)):
             b.setFixedHeight(36)
             if breite:
                 b.setMinimumWidth(breite)
@@ -2443,9 +2505,39 @@ class MessenMixin:
             p = self.lauf_popup = LaufEinstellungen(self.page_settings, self)
             p.einmessen.connect(self.on_measure_ratio)
             p.live_abgleich.connect(self.on_abgleich_live)
+            p.wasted.geschaltet.connect(self._zuendimpulse_an_zange)
             p.alle_einstellungen.connect(lambda: self.show_page(self.page_settings))
             p.geschlossen.connect(self._persist)
         self.lauf_popup.zeigen_an(self.lauf_btn)
+
+    def _zuendimpulse_an_zange(self, imp: float):
+        """Haken „Wasted Spark“ geklickt: im gewählten Setup speichern und an die Zange geben."""
+        from .db import WASTED_SPARK
+        from .einst_widgets import WastedSpark as WS
+        sid = self.setup_combo.currentData()
+        an = abs(imp - WS.AN) < 1e-6
+        if sid and self.db.set_setup_extra(sid, WASTED_SPARK, an):
+            name = self.setup_combo.currentText().replace(GEAENDERT, "")
+            self.statusBar().showMessage(f"Wasted Spark {'ein' if an else 'aus'}: im Setup „{name}“ gespeichert", 8000)
+        else:
+            self.statusBar().showMessage(f"Wasted Spark {'ein' if an else 'aus'}: kein Setup gewählt, gilt allgemein",
+                                         8000)
+        self._zange_zuendimpulse(imp)
+
+    def _zange_zuendimpulse(self, imp: float):
+        """Dieselben Zündimpulse/U an die Zange (imp_per_rev_x10): Sie rechnet damit Blitzwinkel und Plausibilität.
+        Ohne Basis oder Zange gilt der Wert nur in PyST. Läuft im Hintergrund."""
+        link = self.link
+        if link is None or not link.is_basis:
+            return
+        wert = int(round(imp * 10))
+        text = f"{imp:g}".replace(".", ",")
+
+        def fertig(res, err):
+            if err is None and link.ok(res or []):
+                self.statusBar().showMessage(self.statusBar().currentMessage().rstrip() +
+                                             f" · Zange: Zündimpulse/U = {text}", 8000)
+        self.page_hw.bg.submit("zimp", lambda: link.zange_set("imp_per_rev_x10", wert), fertig)
 
     def on_abgleich_live(self):
         """Fenster „Übersetzung live abgleichen“ (nicht modal; schon offen: nach vorn)."""
@@ -2519,6 +2611,42 @@ class MessenMixin:
         s.ratio_art.currentIndexChanged.connect(self._uebersetzung_art_geaendert)
         self._lauf_knopf_stand()
         self._start_knopf_stil()
+        s.wasted.geschaltet.connect(self._zuendimpulse_an_zange)
+        self.lambda_btn.clicked.connect(self.page_hw.lambda_hand)
+        self.page_hw.lambda_text.connect(self._lambda_knopf_stand)
+        self.page_hw.lambda_meldung.connect(self._lambda_meldung)
+        theme.bei_wechsel(self.lambda_btn, lambda _t: self._lambda_knopf_stil())
+        self._lambda_knopf_stand()
+
+    # ------------------------------------------------------------------ Lambda-Knopf
+    def _lambda_knopf_stand(self, *_a):
+        """Text, Farbe und Tooltip des Knopfs „Lambda ein/aus“ nach dem Zustand der Basis (hw_page.lam, jede Sekunde)."""
+        lam = self.page_hw.lam if (self.link is not None and self.link.is_basis) else None
+        text, tip, stufe, an = lambda_knopf(lam)
+        b = self.lambda_btn
+        if b.text() != text:
+            b.setText(text)
+        b.setToolTip(tip)
+        b.setEnabled(an)
+        if b.property("stufe") != stufe:
+            b.setProperty("stufe", stufe)
+            self._lambda_knopf_stil()
+
+    def _lambda_knopf_stil(self):
+        """Farbige Fläche, solange die Sonde heizt (grün), bereit ist (gelb) oder nicht heizen kann (rot)."""
+        b = self.lambda_btn
+        stufe = b.property("stufe") or ""
+        if stufe in (theme.GUT, theme.WARNUNG, theme.FEHLER):
+            bg, fg, _sym = theme.status_farben(stufe)
+            b.setStyleSheet(f"QPushButton {{ font-weight: 700; background: {bg}; color: {fg};"
+                            f" border: 1px solid {bg}; }}")
+        else:
+            b.setStyleSheet("QPushButton { font-weight: 700; }")
+
+    def _lambda_meldung(self, text: str):
+        from . import farben
+        self.band.zeige(text, farben.FEHLER, 8.0)
+        self.statusBar().showMessage(text, 8000)
 
     # ------------------------------------------------------------------ Laufzustand
     def _set_status(self, text: str, color: str):
@@ -2751,6 +2879,20 @@ class MessenMixin:
             self.statusBar().showMessage("Anderes Setup gewählt – die ungespeicherten Setup-Werte wurden verworfen.",
                                          8000)
         self._setup_combo_marke()
+        self._wasted_aus_setup(setup)
+
+    def _wasted_aus_setup(self, setup: Dict[str, Any]):
+        """Setup gewählt: gespeicherten Haken „Wasted Spark“ übernehmen (Zündung [Imp/U] 1 oder 0,5). Setups ohne den
+        Wert lassen die Einstellung, wie sie ist."""
+        from .db import WASTED_SPARK
+        from .einst_widgets import WastedSpark as WS
+        if WASTED_SPARK not in setup or not hasattr(self, "page_settings"):
+            return
+        imp = WS.AN if setup[WASTED_SPARK] else WS.AUS
+        feld = self.page_settings.fields["imp"]
+        if abs(feld.value() - imp) > 1e-6:
+            feld.setValue(imp)
+            self._zange_zuendimpulse(imp)
 
     def _setup_combo_marke(self):
         """Setup-Auswahl: „✎ geändert“ hinter dem gewaehlten Setup, solange Werte geaendert sind."""

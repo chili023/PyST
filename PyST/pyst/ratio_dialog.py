@@ -27,8 +27,13 @@ LINE_COLOR = "#c62828"
 
 class RatioDialog(QtWidgets.QDialog):
     def __init__(self, parent, ctrl, rusefi_page, params: Callable[[], physics.DynoParams],
-                 apply: Callable[[float], None], source: str = "board", current: float = 0.0):
+                 apply: Callable[[float], None], source: str = "board", current: float = 0.0,
+                 zange: Optional[Callable[[], object]] = None):
+        """zange(): letzter basis.ZangeStatus oder None; das Hauptfenster fragt ihn im Hintergrund ab. Der Dialog
+        liest ihn nur und zeigt die Empfindlichkeit etwa einmal je Sekunde, gesendet oder gewartet wird hier nicht."""
         super().__init__(parent)
+        self.zange = zange
+        self._empf_t = 0.0
         self.setWindowTitle("Übersetzung")
         self.ctrl = ctrl
         self.rusefi_page = rusefi_page
@@ -67,6 +72,15 @@ class RatioDialog(QtWidgets.QDialog):
         theme.rolle(self.ecu_hint, "neben")
         gl.addWidget(self.ecu_hint)
         lay.addWidget(g)
+        # Empfindlichkeit der Zange (RV1) gegen die Höhe der Funken, nur Anzeige
+        self.empf = QtWidgets.QLabel("")
+        self.empf.setStyleSheet("font-weight: 600;")
+        self.empf.setToolTip("Empfindlichkeit: Stellung des Trimmers RV1 „EMPF.“ an der Zange (Mindestschwelle). "
+                             "Funken-Spitze: mittlere Höhe der letzten Funken. Liegt die Spitze nicht deutlich über "
+                             "der Empfindlichkeit, zählt die Zange Funken nicht sicher: RV1 kleiner stellen oder die "
+                             "Zange anders ansetzen. Die Anzeige läuft etwa einmal je Sekunde mit.")
+        self.empf.setVisible(zange is not None)
+        lay.addWidget(self.empf)
 
         form = QtWidgets.QFormLayout()
         self.duration = QtWidgets.QDoubleSpinBox()
@@ -231,7 +245,25 @@ class RatioDialog(QtWidgets.QDialog):
             elif self.radios["ecu"].isChecked():
                 self.radios["board"].setChecked(True)
 
+    def _empf_zeigen(self):
+        """Etwa einmal je Sekunde: Empfindlichkeit und Funken-Spitze aus dem letzten Zangenstatus (nur lesen)."""
+        now = time.time()
+        if self.zange is None or now - self._empf_t < 1.0:
+            return
+        self._empf_t = now
+        from .basis import empfindlichkeit
+        live = float("nan")
+        fr = getattr(self.ctrl, "frames", None)
+        if fr and fr[-1].diag:
+            live = float(fr[-1].diag.get("ign_peak_mv", float("nan")))
+        text, stufe = empfindlichkeit(self.zange(), live)
+        if self.empf.text() != text:
+            self.empf.setText(text)
+        if self.empf.property("stufe") != stufe:
+            theme.stufe(self.empf, stufe)
+
     def _tick(self):
+        self._empf_zeigen()
         self._check_ecu()
         if self.ctrl is None:
             return

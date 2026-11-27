@@ -71,9 +71,9 @@ UNTER_14 = ["rolle", "verbindung", "zange", "tasten", "pruefen", "firmware"]
 # Woher die Uebersetzung nKW/nRolle eines Laufs kommt (Einstellung UEBERSETZUNG_ART): von Hand eingetragen bzw.
 # eingemessen, oder aus den Funken jedes Laufs (runner.RunController.ratio_aus_funken)
 UEBERSETZUNG_ART = "uebersetzung_art"
-UEBERSETZUNG_ARTEN = (("hand", "von Hand (eingetragen/eingemessen)"), ("funken", "Funkenmessung (jeder Lauf)"))
-UEBERSETZUNG_TIP = ("von Hand: der eingetragene bzw. eingemessene Wert gilt für jeden Lauf.\n"
-                    "Funkenmessung: nach jedem Lauf wird die Übersetzung aus Zündung/Rolle des Laufs bestimmt "
+UEBERSETZUNG_ARTEN = (("hand", "Manuell (eingetragen/eingemessen)"), ("funken", "Automatik: Funkenmessung (jeder Lauf)"))
+UEBERSETZUNG_TIP = ("Manuell: der eingetragene, von Hand abgeglichene oder eingemessene Wert gilt für jeden Lauf.\n"
+                    "Automatik (Funkenmessung): nach jedem Lauf wird die Übersetzung aus Zündung/Rolle des Laufs bestimmt "
                     "(getrimmter Mittelwert wie beim Einmessen) und der Lauf damit ausgewertet; der Wert wird "
                     "übernommen. Bis dahin rechnen Live-Kurve und Laufgrenzen mit dem eingetragenen Wert.")
 
@@ -264,7 +264,7 @@ class SettingsPage(QtWidgets.QScrollArea):
                     self.ratio_btn = QtWidgets.QPushButton("Übersetzung einmessen …")
                     self.ratio_btn.setToolTip("Übersetzung nKW/nRolle aus Zündung oder rusEFI einmessen "
                                               "(auch unter Messen › Lauf-Einstellungen …)")
-                    self.abgleich_btn = QtWidgets.QPushButton("Live abgleichen …")
+                    self.abgleich_btn = QtWidgets.QPushButton("Von Hand abgleichen …")
                     self.abgleich_btn.setToolTip("Übersetzung von Hand live abgleichen: PST-Drehzahl (Rolle × "
                                                  "Übersetzung) mit dem Drehzahlmesser des Motorrads vergleichen")
                     knoepfe = QtWidgets.QHBoxLayout()
@@ -275,6 +275,10 @@ class SettingsPage(QtWidgets.QScrollArea):
                     boxes[ziel].addRow("", knoepfe)
                     continue
                 boxes[ziel].addRow(label, sp)
+                if key == "imp":                   # Haken „Wasted Spark“ = 1 Imp/U, ohne = 0,5 (auch im Lauf-Popup)
+                    from .einst_widgets import WastedSpark
+                    self.wasted = WastedSpark(sp)
+                    boxes[ziel].addRow("", self.wasted)
         fl = boxes["Lauf"]
         note = QtWidgets.QLabel("Start: Nach GO beginnt der Lauf, sobald die Drehzahl so lange steigt. "
                                 "n vom Gas: ab hier wird auf fallende Drehzahl (= Laufende) geprüft, "
@@ -1462,12 +1466,19 @@ class MainWindow(MessenMixin, QtWidgets.QMainWindow):
             self._persist()
             self._set_status(f"Übersetzung = {r:.3f}", "#b8e6b8")
 
+        basis = self.link is not None and getattr(self.link, "is_basis", False)
         dlg = RatioDialog(self, self.ctrl, self.page_rusefi, self.page_settings.params, apply,
                           source=self.settings.get("ratio_source", "board"),
-                          current=self.page_settings.fields["ratio"].value())
+                          current=self.page_settings.fields["ratio"].value(),
+                          zange=(lambda: self.page_hw.zst) if basis else None)
         dlg.finished.connect(lambda _r: (self.settings.update(ratio_source=dlg.source()),
                                          save_settings(self.settings)))
-        dlg.exec()
+        takt = self.page_hw.zange_takt
+        self.page_hw.zange_takt = 1.0              # Empfindlichkeit im Fenster: Zangenstatus jede Sekunde (Hintergrund)
+        try:
+            dlg.exec()
+        finally:
+            self.page_hw.zange_takt = takt
 
     # ------------------------------------------------------------------ Lauf
     def on_start(self, *_a, nachfrage: bool = True):

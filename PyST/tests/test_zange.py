@@ -354,6 +354,43 @@ class BasisSim(unittest.TestCase):
         l.drain_events()
         return l.lambda_status(), l.ser
 
+    def test_lambda_hand(self):
+        """#LAMBDA HAND: heizt ohne Motor, zweiter Befehl verlängert nicht, nach der Zeit zurück auf bereit mit neuer
+        Abschaltzeit, #LAMBDA 0 beendet, ältere Basis lehnt ab."""
+        l = self.l
+        st, sim = self.sim_lambda()
+        self.assertEqual((st.st, st.hand_s), ("aus", 0))
+        self.assertTrue(link.DynoLink.ok(l.lambda_hand()))
+        st = l.lambda_status()
+        self.assertEqual((st.st, st.motor, st.hand), ("heizt", False, True))
+        self.assertTrue(110 < st.hand_s <= 120)
+        self.assertIn("ohne Motor", st.detail)
+        self.assertTrue(wait_until(lambda: any("ohne Motor" in e.text for e in l.drain_events())))
+        bis = sim.lam_hand_until
+        l.lambda_hand()                                    # läuft noch: keine Verlängerung
+        self.assertEqual(sim.lam_hand_until, bis)
+        sim.settings["sim_u12"] = "10.2"                   # Unterspannung sperrt weiter
+        self.assertTrue(wait_until(lambda: l.lambda_status().st == "scharf"))
+        self.assertTrue(l.lambda_status().low_voltage)
+        sim.settings["sim_u12"] = "13.8"
+        self.assertTrue(wait_until(lambda: l.lambda_status().st == "heizt"))
+        sim.lam_t_ref -= 500.0                             # die Abschaltzeit läuft in der Hand-Zeit nicht ab
+        sim.lam_hand_until = time.time() - 0.01            # Hand-Zeit vorbei
+        self.assertTrue(wait_until(lambda: l.lambda_status().st == "scharf"))
+        st = l.lambda_status()
+        self.assertEqual(st.hand_s, 0)
+        self.assertGreater(st.rest_s, 170)                 # Abschaltzeit neu
+        self.assertTrue(wait_until(lambda: any("2 min ohne Motor vorbei" in e.text for e in l.drain_events())))
+        self.assertTrue(link.DynoLink.ok(l.lambda_hand()))  # danach neu startbar
+        self.assertEqual(l.lambda_status().st, "heizt")
+        l.lambda_set(False)
+        st = l.lambda_status()
+        self.assertEqual((st.st, st.hand_s), ("aus", 0))
+        sim.lam_hand_alt = True                            # Basis vor 0.4.1
+        res = l.lambda_hand()
+        self.assertTrue(basis.lambda_hand_alt(res))
+        self.assertEqual(l.lambda_status().st, "aus")
+
     def test_lambda(self):
         l = self.l
         st, sim = self.sim_lambda()

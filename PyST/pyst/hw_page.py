@@ -29,7 +29,7 @@ from . import update
 from .auth import AuthError, refusal_text, wlan_password
 from .bg import Bg, wait_in_thread
 from .basis import (LAMBDA_GRUND, MAX_PLUGS, PLUG_TYPE_TEXT, PLUG_TYPES, ZANGE_KEYS, ZANGE_USB_WARNUNG, LambdaStatus,
-                    NetState, ZangeStatus, main_zange, net_commands)
+                    NetState, ZangeStatus, main_zange, net_commands, lambda_hand_alt)
 from .kv_dialog import KvDialog
 from .plugs import NO_FALLBACK, PlugConfig, PlugManager, start_demo_plugs
 from .umbruch import UmbruchLayout
@@ -284,6 +284,7 @@ class HardwarePage(QtWidgets.QScrollArea):
     zange_text = QtCore.Signal(str)          # Kurztext für die Statusleiste
     zange_state = QtCore.Signal(str)         # Anzeige Statusleiste: ok, weg, usb oder leer
     lambda_text = QtCore.Signal(str, str)    # Statusleiste: Text, Farbe; leer = keine Basis
+    lambda_meldung = QtCore.Signal(str)      # Ablehnung nach dem Knopf auf der Messen-Seite (Band dort)
     log_saved = QtCore.Signal(str)           # ausgelesenes Zangen-Log (Ordner) -> Datenbank
     connect_port = QtCore.Signal(str)        # „Per WLAN verbinden“ -> Hauptfenster
     zur_firmware = QtCore.Signal()           # Karte Firmware: Unterreiter Firmware zeigen
@@ -302,6 +303,7 @@ class HardwarePage(QtWidgets.QScrollArea):
         self.zangen: List[ZangeStatus] = []
         self.demo = []                         # simulierte Steckdosen (Demo)
         self._last_zange = 0.0
+        self.zange_takt = 2.0                  # Abstand der #ZANGE-Abfrage [s]; das Einmess-Fenster stellt 1 s ein
         self._last_plugs = 0.0
         self._last_net = 0.0
         self._last_lambda = 0.0
@@ -911,6 +913,28 @@ class HardwarePage(QtWidgets.QScrollArea):
         on = not self.lam.on
         self.bg.submit("lam_set", lambda: link.lambda_set(on), self._lambda_done)
 
+    def lambda_hand(self):
+        """Knopf „Lambda ein/aus“ auf der Messen-Seite: aus oder bereit -> heizen ohne Motor (#LAMBDA HAND, die Basis
+        begrenzt das auf 2 min), heizt -> aus. Ablehnungen kommen als lambda_meldung."""
+        link = self.link
+        if link is None or not link.is_basis or self.lam is None or not self.lam.known:
+            return
+        if self.lam.st == "heizt" or self.lam.hand:
+            self.bg.submit("lam_set", lambda: link.lambda_set(False), self._lambda_hand_done)
+        else:
+            self.bg.submit("lam_set", link.lambda_hand, self._lambda_hand_done)
+
+    def _lambda_hand_done(self, res, err):
+        if err is None and lambda_hand_alt(res or []):
+            text = "Lambda ohne Motor braucht die Basis-Firmware ab 0.4.1 (Einstellungen › Firmware)"
+            self.lam_detail.setText(text)
+            self._last_lambda = 0.0
+            self.lambda_meldung.emit(text)
+            return
+        self._lambda_done(res, err)
+        if err is not None or (res and res[-1].startswith("#ERR")):
+            self.lambda_meldung.emit("Lambda: " + self.lam_detail.text())
+
     # ------------------------------------------------------------------ Zange
     def _zcmd(self, sub: str):
         link = self.link
@@ -1277,7 +1301,7 @@ class HardwarePage(QtWidgets.QScrollArea):
         now = time.time()
         link = self.link
         # auch ohne ign=zange fragen: wer erst nach dem Verbinden koppelt, sieht die Zange sonst nie
-        if link is not None and link.is_basis and now - self._last_zange > 2.0:
+        if link is not None and link.is_basis and now - self._last_zange > self.zange_takt:
             self._last_zange = now
             self.bg.submit("zst", link.zangen_status, self._zange_result)
         if link is not None and link.is_basis and now - self._last_lambda > 1.0:

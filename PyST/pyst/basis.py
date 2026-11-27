@@ -84,6 +84,14 @@ LAMBDA_GRUND = {
 }
 
 
+LAMBDA_HAND_S = 120                 # „#LAMBDA HAND“: so lange heizt die Basis ohne Motor (WBB_HAND_MS der Firmware)
+
+
+def lambda_hand_alt(lines: List[str]) -> bool:
+    """Antwort auf '#LAMBDA HAND' einer Basis vor 0.4.1: '#ERR;LAMBDA;0, 1 oder SWD'."""
+    return bool(lines) and lines[-1].startswith("#ERR;LAMBDA;0, 1 oder SWD")
+
+
 def _mmss(s: int) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
@@ -96,10 +104,15 @@ class LambdaStatus:
     rest_s: int = 0
     motor: bool = False
     uv: bool = False
+    hand_s: int = 0              # Rest von „#LAMBDA HAND“ (Heizen ohne Motor), 0 = nicht aktiv; ab Basis 0.4.1
 
     @property
     def known(self) -> bool:
         return bool(self.st)
+
+    @property
+    def hand(self) -> bool:
+        return self.on and self.hand_s > 0
 
     @property
     def on(self) -> bool:
@@ -122,7 +135,7 @@ class LambdaStatus:
         """Restzeit und Grund in Worten."""
         grund = LAMBDA_GRUND.get(self.grund, self.grund) if self.grund not in ("", "-") else ""
         if self.st == "heizt":
-            return grund or "Motor läuft"
+            return grund or (f"ohne Motor, noch {_mmss(self.hand_s)}" if self.hand and not self.motor else "Motor läuft")
         if self.st == "scharf":
             warte = "Motor läuft" if self.motor else "wartet auf Motor"
             return f"{grund or warte}, aus in {_mmss(self.rest_s)}"
@@ -135,7 +148,7 @@ class LambdaStatus:
 
 def parse_lambda(kv: Dict[str, str]) -> LambdaStatus:
     return LambdaStatus(kv.get("lambda_st", ""), kv.get("lambda_grund", ""), _i(kv.get("lambda_rest")),
-                        kv.get("lambda_motor") == "1", kv.get("lambda_uv") == "1")
+                        kv.get("lambda_motor") == "1", kv.get("lambda_uv") == "1", _i(kv.get("lambda_hand")))
 
 
 def lambda_event_text(a: List[str]) -> str:
@@ -147,8 +160,9 @@ def lambda_event_text(a: List[str]) -> str:
     if st == "abgelehnt":
         return f"Lambda abgelehnt: {LAMBDA_GRUND.get(why, why)}"
     if st == "heizt":
-        return "Lambda heizt"
+        return "Lambda heizt" + (" (ohne Motor, 2 min)" if why == "hand" else "")
     quelle = {"pc": "von PyST", "t4": "an der Zange", "auto": "Automatik", "motor_weg": "Motor weg",
+              "hand_ende": "2 min ohne Motor vorbei",
               "unterspannung": "12 V zu niedrig", "kein_can": "F042 meldet sich nicht"}.get(why, why)
     return f"Lambda bereit ({quelle})"
 
@@ -224,6 +238,9 @@ class ZangeStatus:
     phi: float = float("nan")
     fw: str = ""
     sync_us: float = float("nan")
+    empf_mv: float = float("nan")       # Empfindlichkeit: Schleifer RV1 [mV]; ab Basis 0.4.1 in der #ZANGE-Zeile
+    spitze_mv: float = float("nan")     # mittlerer Spitzenwert der Funken der letzten 0,5 s [mV]
+    agc: Optional[bool] = None          # Verstärkungsregelung gerade ein
     connected: bool = True
     extra: Dict[str, str] = field(default_factory=dict)
     t_pc: float = 0.0
@@ -246,6 +263,30 @@ class ZangeStatus:
         if self.blitz:
             parts.append(f"Blitz φ {self.phi:.1f}°" if self.phi == self.phi else "Blitz an")
         return "Zange: " + " · ".join(parts)
+
+
+def empfindlichkeit(st: Optional[ZangeStatus], spitze_live: float = float("nan")) -> Tuple[str, str]:
+    """(Text, Stufe ok|warn|err|"") für die Anzeige beim Einmessen: Empfindlichkeit (RV1) der Zange gegen die Höhe der
+    Funken. spitze_live: Spitzenwert aus dem Messtelegramm (ign_peak_mv), falls der Status keinen hat."""
+    if st is None or not st.connected:
+        return "Zange: nicht verbunden", ""
+    empf, spitze = st.empf_mv, st.spitze_mv
+    if not spitze == spitze or (spitze <= 0 and spitze_live == spitze_live):
+        spitze = spitze_live
+    teile = [f"Empfindlichkeit (RV1) {empf:.0f} mV" if empf == empf else
+             "Empfindlichkeit: Basis-Firmware ab 0.4.1 nötig"]
+    stufe = ""
+    if spitze == spitze and spitze > 0:
+        teile.append(f"Funken-Spitze {spitze:.0f} mV")
+        if empf == empf and empf > 0:
+            x = spitze / empf
+            teile.append(f"{x:.1f}-fach".replace(".", ","))
+            stufe = "ok" if x >= 2.0 else "warn" if x >= 1.0 else "err"
+    else:
+        teile.append("keine Funken")
+    if st.agc is not None:
+        teile.append("AGC ein" if st.agc else "AGC aus")
+    return "Zange: " + " · ".join(teile), stufe
 
 
 def main_zange(zangen: List[ZangeStatus]) -> Optional[ZangeStatus]:
@@ -276,6 +317,9 @@ def parse_zange(line: str) -> Optional[ZangeStatus]:
     st.phi = _f(phi) if phi is not None else _f(_pick(kv, "blitz_phi_x10")) / 10.0
     st.fw = _pick(kv, "fw", default="")
     st.sync_us = _f(_pick(kv, "sync_us"))
+    st.empf_mv = _f(_pick(kv, "empf_mv"))
+    st.spitze_mv = _f(_pick(kv, "spitze_mv"))
+    st.agc = _bool(_pick(kv, "agc"))
     con = _bool(_pick(kv, "verbunden", "connected"))
     st.connected = (st.id > 0) if con is None else con
     return st
@@ -525,6 +569,10 @@ class BasisCommands:
 
     def lambda_set(self, on: bool) -> List[str]:
         return self.command(f"#LAMBDA {1 if on else 0}")
+
+    def lambda_hand(self) -> List[str]:
+        """Heizen ohne erkannten Motor, die Basis begrenzt das auf LAMBDA_HAND_S (ab Basis 0.4.1, sonst #ERR)."""
+        return self.command("#LAMBDA HAND")
 
     # --- Zange
     def zangen_status(self, timeout: float = 1.5) -> List[ZangeStatus]:
