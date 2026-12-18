@@ -309,10 +309,17 @@ Quelle („Quelle: GitHub chili023/PyST › firmware · Stand …“), dazu **Je
   Tooltip sagt, was zu tun ist. Ports werden dafür nur aufgelistet, nie geöffnet. Ist alles aktuell, steht „Aktuell ✔“ auf dem Knopf. Darunter die Gruppe „Ablauf“ mit
   Fortschritt, **Alle verfügbaren Updates (n) …** und **Abbrechen**.
 - **Expertenmodus**: Gruppe „Geräte (Expertenmodus: alle Bausteine einzeln)“, je Zeile Port (nur Arduino Mega und
-  STM32 (F446), die anderen sucht PyST selbst), Weg, Datei, auf dem Gerät, verfügbar, Zustand, **Aktualisieren** bzw.
-  **Flashen**, **Datei wählen …**, **Erstflash …** (Weg im Tooltip) und der Haken **erzwingen** (auch gleiche oder
+  STM32 (F446), die anderen sucht PyST selbst), Weg, auf dem Gerät, wird geflasht, Zustand, **Datei wählen …**,
+  **Aktualisieren** bzw. **Flashen**, **Erstflash …** (Weg im Tooltip) und der Haken **erzwingen** (auch gleiche oder
   ältere Version bzw. Datei mit ungeprüfter Signatur flashen). Nicht angeschlossene Zeilen sind nur abgeblendet und
   bleiben bedienbar (Erstflash leerer Platinen).
+
+  Alles zu einem Gerät passiert in seiner Zeile. Ohne eigene Datei steht unter „wird geflasht“ die Version aus dem
+  Firmware-Repo, und der Knopf lädt und flasht sie. Nach **Datei wählen …** steht dort „x.y.z · eigene Datei“, der
+  Knopf heißt **Datei flashen** und flasht genau diese Datei; **✕** daneben nimmt sie zurück. Erlaubt: `.pystfw`
+  (Basis, Basis-ESP, Zange), `.hex` (Mega), `.bin` (F446, Lambda). Die Signatur wird immer geprüft; gleiche oder
+  ältere Version und Dateien mit ungeprüfter Signatur gehen nur mit dem Haken **erzwingen** der Zeile.
+  **Erstflash …** fragt jedes Mal nach der Datei bzw. dem Build-Ordner (der zuletzt benutzte ist vorgeschlagen).
 
   | Zeile | Weg | Datei | Erstflash … (Weg) |
   |---|---|---|---|
@@ -324,20 +331,11 @@ Quelle („Quelle: GitHub chili023/PyST › firmware · Stand …“), dazu **Je
   | STM32 (F446) | Laufwerk, st-flash, DFU | `.bin` | ST-Link oder DFU |
 
   Darunter:
-  - „Eigene Datei (statt Firmware-Repo)“: **Gerät** wählen (die einzelnen Flash-Ziele „Zange per USB (Update-Datei)“,
-    „Zange Erstflash per esptool (Build-Ordner)“, „Basis STM32“, „Basis STM32 per ST-Link (Erstprogrammierung)“,
-    „Basis-ESP per USB (Update-Datei)“, „Basis-ESP Erstflash per Brücke (Build-Ordner)“, „Lambda (F042) per CAN“,
-    „Arduino Mega (PST 3.x)“, „STM32 (F446) per USB“, „STM32 (F446) Erstflash per ST-Link/DFU“), dann Datei bzw.
-    Ordner wählen. Erlaubt: `.pystfw` (Basis, Basis-ESP, Zange), `.hex` (Mega), `.bin` (F446, Lambda). Ohne geprüfte
-    Signatur nur mit **Version erzwingen / Downgrade erlauben**.
-  - „Erstflash (leere oder verkonfigurierte Platine)“: je eine Zeile Basis STM32 (ST-Link (SWD), Gesamtdatei),
-    Basis-ESP (ESP-Brücke über die Basis (esptool)), Zange (esptool über USB-C), Arduino Mega (avrdude,
-    Arduino-Bootloader, 115200 Bd) und STM32 (F446) (ST-Link (st-flash) oder USB-DFU (BOOT0)), jeweils **Starten …**.
-  - „Zange – Update per USB“ mit Warnung und **Aktualisieren**.
+  - „Zange – Update per USB“ mit Warnung und **Aktualisieren** (derselbe Knopf wie in der Zeile Zange).
   - „Protokoll“ mit **Protokoll kopieren** und **Protokoll speichern …**.
 
-Die folgenden Absätze nennen die Flash-Ziele so, wie sie in der Auswahl **Gerät** unter „Eigene Datei“ heißen. In der
-Kundenansicht stecken sie hinter den Karten, im Expertenmodus hinter den Zeilen.
+Die folgenden Absätze nennen die Flash-Ziele so, wie sie im Protokoll und in den Rückfragen heißen. In der
+Kundenansicht stecken sie hinter den Karten, im Expertenmodus hinter den Zeilen (Knopf der Zeile bzw. „Erstflash …“).
 
 „Basis STM32“ nimmt eine Update-Datei (`.pystfw`, siehe [Firmware-Updates der Basis](#firmware-updates-der-basis)) und braucht
 weder Treiber noch Zusatzprogramm (reines Python mit pyserial).
@@ -365,7 +363,7 @@ mit einer Basis gekoppelt und synchron ist (Fehler 20: Basis ausschalten), ohne 
 (Fehler 21). Fehler 11 heißt Signatur oder Schlüssel passen nicht, 12 Rückfall gesperrt. **Die Zange nie am laufenden
 Motor per USB anschließen:** Sie ist dann galvanisch mit dem PC verbunden.
 
-„Zange Erstflash per esptool (Build-Ordner)“ (Expertenmodus: „Erstflash …“ in der Zeile Zange bzw. „Starten …“
+„Zange Erstflash per esptool (Build-Ordner)“ (Expertenmodus: „Erstflash …“ in der Zeile Zange; bis 1.4.4 auch „Starten …“
 in der Gruppe Erstflash) ist der bisherige Weg mit dem ganzen Build (Bootloader, Partitionstabelle, OTA-Daten, App). Ihn braucht jede Zange einmal für 0.4.0, weil sich der Bootloader ändert (App-Rollback), danach geht es
 mit der Update-Datei weiter. Ein bis PyST 1.4 unter „Zange“ eingetragener Build-Ordner wandert von selbst in dieses Ziel.
 
