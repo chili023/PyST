@@ -554,5 +554,55 @@ class GuiOszi(unittest.TestCase):
                         os.environ[k] = v
 
 
+class OsziLambda(unittest.TestCase):
+    """Reiter Oszi / Dauermessung: Kanal Lambda (statt AFR), Lambda als Zahl und der Knopf „Lambda ein/aus“."""
+
+    def test_lambda_kanal_wert_und_knopf(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from types import SimpleNamespace
+        from PySide6 import QtWidgets
+        from pyst import oszi, theme
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        f = SimpleNamespace(roll_hz=500.0, ign_hz=100.0, rate=50.0, afr=14.41, egt1=600.0, egt2=0.0, diag=None)
+        v = oszi.live_values(f, physics.DynoParams())
+        self.assertAlmostEqual(v["Lambda"], 14.41 / 14.7)
+        self.assertEqual(v["AFR"], 14.41)
+        f.afr = 0.0                                                   # Sonde kalt bzw. aus
+        self.assertTrue(np.isnan(oszi.live_values(f, physics.DynoParams())["Lambda"]))
+        with tempfile.TemporaryDirectory() as t:
+            mach = lambda st: oszi.OsziPage(st, lambda: None, lambda: None, physics.DynoParams, lambda: t, lambda: "")
+            st = {"oszi_kanaele": ["Drehzahl Zündung", "AFR"]}
+            o = mach(st)
+            try:
+                self.assertEqual(o.selected, ["Drehzahl Zündung", "Lambda"])      # einmal umgestellt
+                self.assertIn("Lambda", o.plots)
+                self.assertEqual(o.lambda_wert.text(), "λ –")
+                o.link = object()
+                o.store.append(0.0, v)
+                o._lambda_wert_zeigen()
+                self.assertEqual(o.lambda_wert.text(), "λ 0,98")
+                o.link = None
+                o._lambda_wert_zeigen()
+                self.assertEqual(o.lambda_wert.text(), "λ –")
+                b = o.lambda_btn
+                self.assertEqual((b.text(), b.isEnabled()), ("Lambda ein", False))
+                o.set_lambda_knopf("Lambda aus", "heizt", theme.GUT, True)
+                self.assertEqual((b.text(), b.isEnabled()), ("Lambda aus", True))
+                self.assertIn("background", b.styleSheet())
+                o.set_lambda_knopf("Lambda ein", "", "", True)
+                self.assertNotIn("background", b.styleSheet())
+            finally:
+                o.close_page()
+                o.deleteLater()
+            st["oszi_kanaele"] = ["AFR"]                                           # danach bleibt AFR, wer es wählt
+            o = mach(st)
+            try:
+                self.assertEqual(o.selected, ["AFR"])
+            finally:
+                o.close_page()
+                o.deleteLater()
+        app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()

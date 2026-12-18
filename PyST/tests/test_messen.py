@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 from pyst import messen_page as mp, mittelwert, theme  # noqa: E402
 from pyst.plots import DynoPlot  # noqa: E402
@@ -935,9 +935,29 @@ class Messen(unittest.TestCase):
             self.assertTrue(g.blink)
             w._lambda_gross_takt(1000.0 + 3 * 3600.0 + 10.0)
             self.assertFalse(g.blink)
-            g.geschlossen.emit()                                                   # Klick: Diagramm wieder da
+            z = w.lambda_zurueck
+            self.assertTrue(z.isHidden())
+            g.mousePressEvent(QtGui.QMouseEvent(QtCore.QEvent.MouseButtonPress, QtCore.QPointF(50, 50),
+                                                QtCore.QPointF(50, 50), QtCore.Qt.LeftButton, QtCore.Qt.LeftButton,
+                                                QtCore.Qt.NoModifier))
+            self.assertFalse(g.isHidden())                                         # Klick auf die Fläche schließt nicht
+            g.b_diagramm.click()                                                   # „Diagramm zeigen“
+            self.assertTrue(g.isHidden())
+            self.assertFalse(z.isHidden())                                         # Weg zurück liegt im Diagramm
+            self.assertGreater(z.x(), w.plot.width() // 2)
             w._lambda_gross_takt(1000.0 + 3 * 3600.0 + 11.0)
             self.assertTrue(g.isHidden())
+            z.click()                                                              # „Lambda groß zeigen“
+            self.assertFalse(g.isHidden())
+            self.assertTrue(z.isHidden())
+            self.assertNotIn("seit 0:00", g.unter.text())                          # die Dauer läuft weiter
+            g.b_diagramm.click()
+            self.assertTrue(g.isHidden())
+            # derselbe Knopf im Reiter Oszi / Dauermessung
+            w._lambda_knopf_stand()
+            ob = w.page_oszi.lambda_btn
+            self.assertEqual((ob.text(), ob.isEnabled()), ("Lambda aus", True))
+            self.assertIn("background", ob.styleSheet())
             hw.lam = L("aus", "pc")                                                # aus, neu ein: Anzeige kommt wieder
             w._lambda_gross_takt(20000.0)
             hw.lam = heizt
@@ -946,10 +966,12 @@ class Messen(unittest.TestCase):
             self.assertIn("seit 0:00", g.unter.text())
             w.link = None                                                          # Basis weg: Anzeige weg
             w._lambda_gross_takt(20002.0)
-            self.assertTrue(g.isHidden())
+            self.assertTrue(g.isHidden() and z.isHidden())
         finally:
             w.link, hw.lam, w._live = alt
             w._lambda_gross_takt()
+            w._lambda_knopf_stand()
+        self.assertFalse(w.page_oszi.lambda_btn.isEnabled())
 
     def test_laufliste_als_seitenleiste(self):
         w = self.w

@@ -1802,6 +1802,7 @@ class LaufFertig(SetupFenster):
 # =============================================================================================== Lambda-Knopf
 LAMBDA_KNOPF = "Lambda ein"
 LAMBDA_KNOPF_BREITE = 136                    # der Text ändert die Zeile nicht
+LAMBDA_ECKE = 10                             # Abstand der Knöpfe „Diagramm zeigen“ / „Lambda groß zeigen“ zur Ecke
 LAMBDA_BLINK_S = 3.0                         # große Lambda-Anzeige: so lange blinkt sie zu jeder vollen Minute
 
 
@@ -1893,15 +1894,18 @@ def lambda_gross(lam, live: Dict[str, Any], lam_mode: bool, seit_s: float) -> Tu
 
 class LambdaGross(QtWidgets.QFrame):
     """Lambda ohne Motor („#LAMBDA HAND“, Knopf „Lambda ein“): deckt das Diagramm ganz ab und zeigt den Lambda-Wert
-    groß, darunter Zustand und Dauer. blinkt (lambda_gross) färbt die Fläche in der Warnfarbe. Klick blendet aus
-    (geschlossen), bis Lambda das nächste Mal von Hand eingeschaltet wird."""
+    groß, darunter Zustand und Dauer. blinkt (lambda_gross) färbt die Fläche in der Warnfarbe. Der Knopf „Diagramm
+    zeigen“ oben rechts blendet aus (geschlossen); zurück geht es mit dem Knopf „Lambda groß zeigen“ an derselben
+    Stelle im Diagramm (MessenMixin.lambda_zurueck). Ein Klick irgendwo auf die Fläche tut nichts."""
     geschlossen = QtCore.Signal()
 
     def __init__(self, parent: QtWidgets.QWidget):
         super().__init__(parent)
         self.setObjectName("lambdagross")
-        self.setCursor(QtCore.Qt.PointingHandCursor)
-        self.setToolTip("Klick: Diagramm wieder zeigen (Lambda heizt weiter, „Lambda aus“ schaltet ab)")
+        self.b_diagramm = QtWidgets.QPushButton("Diagramm zeigen", self)
+        self.b_diagramm.setToolTip("Diagramm wieder zeigen – die Sonde heizt weiter, „Lambda aus“ schaltet ab")
+        self.b_diagramm.setFixedHeight(32)
+        self.b_diagramm.clicked.connect(self.geschlossen.emit)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(16, 12, 16, 16)
         lay.setSpacing(4)
@@ -1945,6 +1949,10 @@ class LambdaGross(QtWidgets.QFrame):
     def _platzieren(self):
         p = self.parentWidget()
         self.setGeometry(p.rect())
+        b = self.b_diagramm
+        b.adjustSize()
+        b.move(p.width() - b.width() - LAMBDA_ECKE, LAMBDA_ECKE)
+        b.raise_()
         px = int(max(48, min(p.height() * 0.42, p.width() / 3.2)))     # „0,98“ füllt die Fläche, ohne anzustoßen
         if px != self._px:
             self._px = px
@@ -1970,8 +1978,7 @@ class LambdaGross(QtWidgets.QFrame):
             self.hide()
 
     def mousePressEvent(self, ev):
-        self.geschlossen.emit()
-        ev.accept()
+        ev.accept()                                # Klick geht nicht ins Diagramm darunter und schließt nichts
 
     def eventFilter(self, obj, ev):
         if obj is self.parentWidget() and ev.type() == QtCore.QEvent.Resize and self.isVisible():
@@ -2393,7 +2400,12 @@ class MessenMixin:
         self.lambda_gross = LambdaGross(self.plot)     # Lambda ohne Motor: statt des Diagramms (_lambda_gross_takt)
         self.lambda_gross.geschlossen.connect(self._lambda_gross_schliessen)
         self._lam_hand_t0: Optional[float] = None  # seit wann „#LAMBDA HAND“ läuft (None = läuft nicht)
-        self._lam_gross_zu = False                 # weggeklickt: bleibt aus bis zum nächsten Einschalten
+        self._lam_gross_zu = False                 # „Diagramm zeigen“ gedrückt: bis „Lambda groß zeigen“ bzw. neu ein
+        self.lambda_zurueck = QtWidgets.QPushButton("Lambda groß zeigen", self.plot)
+        self.lambda_zurueck.setToolTip("Lambda ohne Motor läuft: wieder den Lambda-Wert groß statt des Diagramms zeigen")
+        self.lambda_zurueck.setFixedHeight(32)
+        self.lambda_zurueck.clicked.connect(self._lambda_gross_oeffnen)
+        self.lambda_zurueck.hide()
         self._ergebnis_wartet: Optional[tuple] = None   # Ergebnis nach GAS WEG (_ergebnis_gross_zeigen warten=True)
         self._ergebnis_timer = QtCore.QTimer(self)
         self._ergebnis_timer.setSingleShot(True)
@@ -2727,6 +2739,8 @@ class MessenMixin:
         self._start_knopf_stil()
         s.wasted.geschaltet.connect(self._zuendimpulse_an_zange)
         self.lambda_btn.clicked.connect(self.page_hw.lambda_hand)
+        if getattr(self, "page_oszi", None) is not None:      # derselbe Knopf im Reiter Oszi / Dauermessung
+            self.page_oszi.lambda_btn.clicked.connect(self.page_hw.lambda_hand)
         self.page_hw.lambda_text.connect(self._lambda_knopf_stand)
         self.page_hw.lambda_meldung.connect(self._lambda_meldung)
         theme.bei_wechsel(self.lambda_btn, lambda _t: self._lambda_knopf_stil())
@@ -2745,6 +2759,8 @@ class MessenMixin:
         if b.property("stufe") != stufe:
             b.setProperty("stufe", stufe)
             self._lambda_knopf_stil()
+        if getattr(self, "page_oszi", None) is not None:
+            self.page_oszi.set_lambda_knopf(text, tip, stufe, an)
 
     def _lambda_knopf_stil(self):
         """Farbige Fläche, solange die Sonde heizt (grün), bereit ist (gelb) oder nicht heizen kann (rot)."""
@@ -2760,20 +2776,32 @@ class MessenMixin:
     def _lambda_gross_takt(self, now: Optional[float] = None):
         """Große Lambda-Anzeige statt des Diagramms, solange „#LAMBDA HAND“ läuft und kein Lauf: aus _kacheln_takt.
         Die Dauer zählt PyST selbst ab dem Moment, in dem die Basis Hand meldet (lam.hand_s heißt je nach Firmware
-        Rest oder Dauer). Im Lauf und nach einem Klick auf die Anzeige steht wieder das Diagramm da."""
+        Rest oder Dauer). Im Lauf steht das Diagramm da, ebenso nach „Diagramm zeigen“ – dann liegt im Diagramm
+        oben rechts der Knopf „Lambda groß zeigen“ für den Weg zurück."""
         g = getattr(self, "lambda_gross", None)
         if g is None:
             return
         now = time.time() if now is None else now
+        z = self.lambda_zurueck
         lam = self.page_hw.lam if (self.link is not None and self.link.is_basis) else None
         if lam is None or not lam.known or not lam.hand:
             self._lam_hand_t0 = None
             self._lam_gross_zu = False
             g.verbergen()
+            z.hide()
             return
         if self._lam_hand_t0 is None:
             self._lam_hand_t0 = now
-        if self._lam_gross_zu or self._lauf_aktiv():
+        lauf = self._lauf_aktiv()
+        if self._lam_gross_zu and not lauf:        # Diagramm gewählt: Knopf für den Weg zurück
+            z.adjustSize()
+            z.move(self.plot.width() - z.width() - LAMBDA_ECKE, LAMBDA_ECKE)
+            if not z.isVisible():
+                z.show()
+                z.raise_()
+        else:
+            z.hide()
+        if self._lam_gross_zu or lauf:
             g.verbergen()
             return
         neu = not g.isVisible()
@@ -2785,7 +2813,11 @@ class MessenMixin:
 
     def _lambda_gross_schliessen(self):
         self._lam_gross_zu = True
-        self.lambda_gross.verbergen()
+        self._lambda_gross_takt()
+
+    def _lambda_gross_oeffnen(self):
+        self._lam_gross_zu = False
+        self._lambda_gross_takt()
 
     def _lambda_meldung(self, text: str):
         from . import farben
