@@ -1,4 +1,4 @@
-# PyST 1.4.4
+# PyST 1.4.5
 
 Bedienung mit Bildern: [Wiki](https://github.com/chili023/PyST/wiki)
 
@@ -446,6 +446,14 @@ Zange (Standard T4 lang). „Bereit“ heißt nur
 Vorheizen, volle Heizung erst mit Motor (Rolle oder Zündfunken). Ohne Motor schaltet die Basis nach `lambda_off_min` (Standard
 3 min) selbst ab, auch wenn PC oder USB ausfallen. Zustand auch in der Statusleiste und unter Einstellungen › Lambda
 („Prüfen: Wideband (F042) und Heizung“).
+
+Lambda ohne Motor: Knopf **Lambda ein** in der Kopfzeile von Messen (`#LAMBDA HAND`). Die Sonde heizt dann auch ohne
+Zange und bei stehender Rolle, etwa im Leerlauf. Mit Basis ab 0.4.2 ohne Zeitgrenze, bis **Lambda aus** gedrückt wird
+(Basis 0.4.1 schaltet nach 2 min auf Bereitschaft zurück, ältere lehnen ab). Solange das läuft, steht statt des
+Diagramms der Lambda-Wert groß da, darunter AFR bzw. Lambda und seit wann die Sonde heizt. Zu jeder vollen Minute
+blinkt die Anzeige 3 s gelb als Erinnerung; abgeschaltet wird nichts. Ein Klick auf die Anzeige zeigt das Diagramm
+wieder, START ebenfalls. Achtung: Fällt der PC aus, heizt die Sonde weiter, bis die Basis stromlos ist. Nur bei
+warmem Abgas einschalten, Kondenswasser im kalten Auspuff kann die Sonde zerstören.
 
 **Tasten der Zange** (Einstellungen › Zange › Tasten der Zange, Zange ab 0.1.3, Basis ab 0.2.3): Fest in der Firmware und ohne PC nutzbar sind Einschalten, T1
 lang aus, T1 + T2 koppeln, T2 lang Blitzmodus und im Blitzmodus Marker, Aufnahme und φ. Sechs Gesten sind außerhalb des Blitzmodus frei

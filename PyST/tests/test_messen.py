@@ -827,14 +827,14 @@ class Messen(unittest.TestCase):
         text, _tip, stufe, an = mp.lambda_knopf(L("scharf", "-", 150))
         self.assertEqual((text, stufe), ("Lambda ein", theme.WARNUNG))             # bereit: Klick heizt
         text, tip, stufe, an = mp.lambda_knopf(L("heizt", "-", 180, False, False, 95))
-        self.assertEqual((text, stufe, an), ("Lambda aus 1:35", theme.GUT, True))
+        self.assertEqual((text, stufe, an), ("Lambda aus", theme.GUT, True))
         self.assertIn("ohne erkannten Motor", tip)
         text, _tip, stufe, _an = mp.lambda_knopf(L("heizt", "-", 180, True, False, 95))
-        self.assertEqual((text, stufe), ("Lambda aus", theme.GUT))                 # Motor läuft: keine Restzeit
+        self.assertEqual((text, stufe), ("Lambda aus", theme.GUT))                 # Motor läuft
         text, _tip, stufe, _an = mp.lambda_knopf(L("scharf", "unterspannung", 180, False, True, 95))
-        self.assertEqual((text, stufe), ("Lambda aus 1:35", theme.FEHLER))         # Hand, aber 12 V zu niedrig
+        self.assertEqual((text, stufe), ("Lambda aus", theme.FEHLER))              # Hand, aber 12 V zu niedrig
         # Breite reicht für den längsten Text
-        self.assertGreaterEqual(b.width(), b.fontMetrics().horizontalAdvance("Lambda aus 2:00") + 12)
+        self.assertGreaterEqual(b.width(), b.fontMetrics().horizontalAdvance("Lambda aus") + 12)
 
         # Klick: aus -> HAND, heizt -> 0; alte Basis -> Meldung im Band
         class Bg:
@@ -871,7 +871,7 @@ class Messen(unittest.TestCase):
             self.assertEqual(hw.link.gesendet, ["HAND"])
             hw.lam = L("heizt", "-", 180, False, False, 118)
             w._lambda_knopf_stand()
-            self.assertEqual(b.text(), "Lambda aus 1:58")
+            self.assertEqual(b.text(), "Lambda aus")
             self.assertIn("background", b.styleSheet())
             b.click()
             hw.bg.rufe[-1][0]()
@@ -886,6 +886,70 @@ class Messen(unittest.TestCase):
             hw.bg, hw.link, w.link, hw.lam = alt
             w._lambda_knopf_stand()
         self.assertFalse(b.isEnabled())
+
+    def test_lambda_gross(self):
+        """Lambda ohne Motor: statt des Diagramms der Wert groß, zu jeder vollen Minute blinkt die Anzeige, sie geht
+        nicht von selbst aus; Klick zeigt das Diagramm wieder, „Lambda aus“ beendet."""
+        from pyst import basis
+        L = basis.LambdaStatus
+        heizt = L("heizt", "-", 180, False, False, 5)
+        # Inhalt
+        self.assertEqual(mp.lambda_gross(heizt, {"lam": 0.981, "afr": 14.42}, True, 75.0)[:4],
+                         ("0,98", "Lambda", "AFR 14,4 · heizt ohne Motor seit 1:15", theme.GUT))
+        self.assertEqual(mp.lambda_gross(heizt, {"lam": 0.981, "afr": 14.42}, False, 5.0)[:2], ("14,4", "AFR"))
+        wert, _e, unter, stufe, _b = mp.lambda_gross(heizt, {}, True, 5.0)
+        self.assertEqual((wert, stufe), ("–", theme.WARNUNG))
+        self.assertIn("heizt auf", unter)
+        wert, _e, unter, stufe, _b = mp.lambda_gross(L("scharf", "unterspannung", 180, False, True, 5), {}, True, 5.0)
+        self.assertEqual((wert, stufe), ("–", theme.FEHLER))
+        self.assertIn("12 V", unter)
+        # Blinken: nicht in der ersten Minute, dann zu jeder vollen Minute LAMBDA_BLINK_S lang im Halbsekundentakt
+        blinkt = lambda s: mp.lambda_gross(heizt, {"lam": 1.0, "afr": 14.7}, True, s)[4]
+        self.assertFalse(any(blinkt(s / 4.0) for s in range(0, 240)))
+        self.assertTrue(blinkt(60.0) and not blinkt(60.5) and blinkt(61.0) and blinkt(62.2))
+        self.assertFalse(any(blinkt(60.0 + mp.LAMBDA_BLINK_S + s / 4.0) for s in range(0, 220)))
+        self.assertTrue(blinkt(3600.0) and blinkt(7261.2))                         # auch nach Stunden, nie aus
+
+        class Link:
+            is_basis = True
+
+        w = self.w
+        hw = w.page_hw
+        g = w.lambda_gross
+        alt = (w.link, hw.lam, dict(w._live))
+        try:
+            w.link, hw.lam = Link(), L("aus", "pc")
+            w._lambda_gross_takt(1000.0)
+            self.assertTrue(g.isHidden())
+            hw.lam = heizt
+            w._live = {"lam": 0.981, "afr": 14.42}
+            w._lambda_gross_takt(1000.0)
+            self.assertFalse(g.isHidden())
+            self.assertEqual(g.geometry(), w.plot.rect())                          # das Diagramm ist ganz verdeckt
+            self.assertIn(g.wert.text(), ("0,98", "14,4"))
+            self.assertIn("seit 0:00", g.unter.text())
+            self.assertGreaterEqual(g.schrift_px(), 48)
+            w._lambda_gross_takt(1000.0 + 3 * 3600.0)                              # Stunden später: steht noch
+            self.assertFalse(g.isHidden())
+            self.assertIn("seit 180:00", g.unter.text())
+            self.assertTrue(g.blink)
+            w._lambda_gross_takt(1000.0 + 3 * 3600.0 + 10.0)
+            self.assertFalse(g.blink)
+            g.geschlossen.emit()                                                   # Klick: Diagramm wieder da
+            w._lambda_gross_takt(1000.0 + 3 * 3600.0 + 11.0)
+            self.assertTrue(g.isHidden())
+            hw.lam = L("aus", "pc")                                                # aus, neu ein: Anzeige kommt wieder
+            w._lambda_gross_takt(20000.0)
+            hw.lam = heizt
+            w._lambda_gross_takt(20001.0)
+            self.assertFalse(g.isHidden())
+            self.assertIn("seit 0:00", g.unter.text())
+            w.link = None                                                          # Basis weg: Anzeige weg
+            w._lambda_gross_takt(20002.0)
+            self.assertTrue(g.isHidden())
+        finally:
+            w.link, hw.lam, w._live = alt
+            w._lambda_gross_takt()
 
     def test_laufliste_als_seitenleiste(self):
         w = self.w

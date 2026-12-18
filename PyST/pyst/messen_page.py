@@ -1801,26 +1801,29 @@ class LaufFertig(SetupFenster):
 
 # =============================================================================================== Lambda-Knopf
 LAMBDA_KNOPF = "Lambda ein"
-LAMBDA_KNOPF_BREITE = 136                    # „Lambda aus 2:00“ passt, der Text ändert die Zeile nicht
+LAMBDA_KNOPF_BREITE = 136                    # der Text ändert die Zeile nicht
+LAMBDA_BLINK_S = 3.0                         # große Lambda-Anzeige: so lange blinkt sie zu jeder vollen Minute
 
 
 def lambda_knopf(lam) -> Tuple[str, str, str, bool]:
     """(Text, Tooltip, Stufe, bedienbar) des Knopfs „Lambda ein/aus“ auf der Messen-Seite. lam = basis.LambdaStatus
-    oder None (keine Basis). Ein = „#LAMBDA HAND“: heizen ohne Zange und bei stehender Rolle, die Basis schaltet
-    nach 2 min ohne Motor auf Bereitschaft zurück. Aus = „#LAMBDA 0“."""
+    oder None (keine Basis). Ein = „#LAMBDA HAND“: heizen ohne Zange und bei stehender Rolle, ab Basis 0.4.2 ohne
+    Zeitgrenze (0.4.1: 2 min). Aus = „#LAMBDA 0“. Solange das läuft, steht statt des Diagramms die große
+    Lambda-Anzeige (LambdaGross)."""
     if lam is None or not lam.known:
         return (LAMBDA_KNOPF, "Lambda-Heizung: PST Basis nicht verbunden" if lam is None else
                 "Lambda-Heizung: Basis-Firmware ab 0.2.2 nötig", "", False)
     if lam.st == "heizt" or lam.hand:
         ohne_motor = lam.hand and not lam.motor
-        text = f"Lambda aus {lam.hand_s // 60}:{lam.hand_s % 60:02d}" if ohne_motor else "Lambda aus"
-        tip = ("Sonde heizt ohne erkannten Motor, noch " + f"{lam.hand_s // 60}:{lam.hand_s % 60:02d} min. " if ohne_motor
-               else "Sonde heizt, Motor läuft. ") + "Klick: Heizung aus."
+        text = "Lambda aus"
+        tip = ("Sonde heizt ohne erkannten Motor, bis hier ausgeschaltet wird (Basis ab 0.4.2; 0.4.1 schaltet nach "
+               "2 min zurück). " if ohne_motor else "Sonde heizt, Motor läuft. ") + "Klick: Heizung aus."
         if lam.low_voltage:
             return text, "12 V zu niedrig: Die Sonde heizt nicht. Klick: Heizung aus.", theme.FEHLER, True
         return text, tip, theme.GUT if lam.st == "heizt" else theme.WARNUNG, True
-    tip = ("Lambda-Heizung einschalten, auch ohne Zange und bei stehender Rolle: Die Basis heizt 2 min ohne erkannten "
-           "Motor, mit Motor (Rolle oder Zündung) läuft sie normal weiter.\n"
+    tip = ("Lambda-Heizung einschalten, auch ohne Zange und bei stehender Rolle: Die Basis heizt ohne erkannten "
+           "Motor, bis hier wieder ausgeschaltet wird (Basis ab 0.4.2; 0.4.1 nur 2 min). Statt des Diagramms steht "
+           "solange der Lambda-Wert groß da.\n"
            "Nur bei laufendem, warmem Motor einschalten: Kondenswasser im kalten Auspuff kann die Sonde zerstören.")
     if lam.st == "scharf":
         tip = "Sonde ist bereit (Vorheizen), " + lam.detail + ".\n" + tip
@@ -1867,6 +1870,113 @@ def lauf_stand(seite) -> Tuple[List[str], str]:
            + (f"{zahl(n_stop)} 1/min" if n_stop else "aus")
            + "\n\nKlick: Übersetzung, Filter, Start und Laufende ändern")
     return zeilen, tip
+
+
+def lambda_gross(lam, live: Dict[str, Any], lam_mode: bool, seit_s: float) -> Tuple[str, str, str, str, bool]:
+    """Inhalt der großen Lambda-Anzeige: (Wert, Einheit, Zeile darunter, Stufe, blinkt). lam = basis.LambdaStatus mit
+    laufendem „#LAMBDA HAND“, live = Live-Werte der Messen-Seite ("lam", "afr"), lam_mode = Anzeige als Lambda statt
+    AFR, seit_s = so lange läuft Hand schon. Zu jeder vollen Minute blinkt die Anzeige LAMBDA_BLINK_S lang als
+    Erinnerung, dass die Sonde ohne Motor heizt – abgeschaltet wird nichts."""
+    seit = max(0, int(seit_s))
+    dauer = f"heizt ohne Motor seit {seit // 60}:{seit % 60:02d}" if not lam.motor else \
+        f"Motor läuft · Lambda von Hand seit {seit // 60}:{seit % 60:02d}"
+    blinkt = seit_s >= 60.0 and (seit_s % 60.0) < LAMBDA_BLINK_S and int(seit_s * 2.0) % 2 == 0
+    v, afr = live.get("lam"), live.get("afr")
+    if lam.low_voltage:
+        return "–", "", "12 V zu niedrig: Die Sonde heizt nicht", theme.FEHLER, blinkt
+    if v is None:
+        return "–", "", "Sonde heizt auf … · " + dauer, theme.WARNUNG, blinkt
+    if lam_mode:
+        return zahl(v, 2), "Lambda", f"AFR {zahl(afr, 1)} · {dauer}", theme.GUT, blinkt
+    return zahl(afr, 1), "AFR", f"Lambda {zahl(v, 2)} · {dauer}", theme.GUT, blinkt
+
+
+class LambdaGross(QtWidgets.QFrame):
+    """Lambda ohne Motor („#LAMBDA HAND“, Knopf „Lambda ein“): deckt das Diagramm ganz ab und zeigt den Lambda-Wert
+    groß, darunter Zustand und Dauer. blinkt (lambda_gross) färbt die Fläche in der Warnfarbe. Klick blendet aus
+    (geschlossen), bis Lambda das nächste Mal von Hand eingeschaltet wird."""
+    geschlossen = QtCore.Signal()
+
+    def __init__(self, parent: QtWidgets.QWidget):
+        super().__init__(parent)
+        self.setObjectName("lambdagross")
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+        self.setToolTip("Klick: Diagramm wieder zeigen (Lambda heizt weiter, „Lambda aus“ schaltet ab)")
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(16, 12, 16, 16)
+        lay.setSpacing(4)
+        self.kopf = QtWidgets.QLabel("Lambda ohne Motor")
+        self.wert = QtWidgets.QLabel("–")
+        self.einheit = QtWidgets.QLabel("")
+        self.unter = QtWidgets.QLabel("")
+        for l in (self.kopf, self.wert, self.einheit, self.unter):
+            l.setAlignment(QtCore.Qt.AlignCenter)
+        self.unter.setWordWrap(True)
+        lay.addWidget(self.kopf)
+        lay.addStretch(1)
+        lay.addWidget(self.wert)
+        lay.addWidget(self.einheit)
+        lay.addStretch(1)
+        lay.addWidget(self.unter)
+        self.stufe, self.blink = theme.GUT, False
+        self._px = 0
+        parent.installEventFilter(self)
+        theme.bei_wechsel(self, lambda _t: self._stil())
+        self.hide()
+
+    def _stil(self):
+        T = theme.tokens()
+        bg, fg = T["panel"], T["text"]
+        zahl_fg = T["value"] if self.stufe == theme.GUT else theme.stufe_schrift(self.stufe)
+        if self.blink:
+            bg, fg, _sym = theme.status_farben(theme.WARNUNG)
+            zahl_fg = fg
+        px = self._px or 120
+        self.setStyleSheet(f"QFrame#lambdagross {{ background: {bg}; border: 1px solid {T['border']};"
+                           " border-radius: 5px; }")
+        self.kopf.setStyleSheet(f"font-size: 22px; font-weight: 700; color: {fg};")
+        self.wert.setStyleSheet(f"font-size: {px}px; font-weight: 800; color: {zahl_fg};")
+        self.einheit.setStyleSheet(f"font-size: {max(18, px // 5)}px; font-weight: 600; color: {fg};")
+        self.unter.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {fg};")
+
+    def schrift_px(self) -> int:
+        return self._px
+
+    def _platzieren(self):
+        p = self.parentWidget()
+        self.setGeometry(p.rect())
+        px = int(max(48, min(p.height() * 0.42, p.width() / 3.2)))     # „0,98“ füllt die Fläche, ohne anzustoßen
+        if px != self._px:
+            self._px = px
+            self._stil()
+
+    def zeige(self, wert: str, einheit: str, unter: str, stufe: str, blink: bool):
+        if self.wert.text() != wert:
+            self.wert.setText(wert)
+        if self.einheit.text() != einheit:
+            self.einheit.setText(einheit)
+        if self.unter.text() != unter:
+            self.unter.setText(unter)
+        if (stufe, blink) != (self.stufe, self.blink):
+            self.stufe, self.blink = stufe, blink
+            self._stil()
+        if not self.isVisible():
+            self._platzieren()
+            self.show()
+            self.raise_()
+
+    def verbergen(self):
+        if self.isVisible():
+            self.hide()
+
+    def mousePressEvent(self, ev):
+        self.geschlossen.emit()
+        ev.accept()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.parentWidget() and ev.type() == QtCore.QEvent.Resize and self.isVisible():
+            self._platzieren()
+        return False
 
 
 class LaufKnopf(QtWidgets.QPushButton):
@@ -2234,7 +2344,7 @@ class MessenMixin:
         kopf.add(self.zustand, 3, breite=260, gruppe=rechts)     # bei Platzmangel nicht zuerst auf 190
         # Knoepfe: Trennen/Verbinden | Lauf-Einstellungen … | START (im Lauf: Abbrechen bzw. Ausrollen beenden)
         self.connect_main = QtWidgets.QPushButton("Verbinden")
-        # Lambda ein/aus: heizt die Sonde auch ohne Zange und bei stehender Rolle, die Basis begrenzt das auf 2 min
+        # Lambda ein/aus: heizt die Sonde auch ohne Zange und bei stehender Rolle (ab Basis 0.4.2 ohne Zeitgrenze)
         self.lambda_btn = QtWidgets.QPushButton(LAMBDA_KNOPF)
         self.lambda_btn.setAccessibleName("Lambda-Heizung")
         self.lambda_btn.setEnabled(False)
@@ -2280,6 +2390,10 @@ class MessenMixin:
         self.anweisung = AnweisungGross(self.plot)
         self.gas_weg = self.anweisung              # frueher GasWegHinweis (zeige/verbergen wie bisher)
         self.ergebnis_gross = ErgebnisGross(self.plot)
+        self.lambda_gross = LambdaGross(self.plot)     # Lambda ohne Motor: statt des Diagramms (_lambda_gross_takt)
+        self.lambda_gross.geschlossen.connect(self._lambda_gross_schliessen)
+        self._lam_hand_t0: Optional[float] = None  # seit wann „#LAMBDA HAND“ läuft (None = läuft nicht)
+        self._lam_gross_zu = False                 # weggeklickt: bleibt aus bis zum nächsten Einschalten
         self._ergebnis_wartet: Optional[tuple] = None   # Ergebnis nach GAS WEG (_ergebnis_gross_zeigen warten=True)
         self._ergebnis_timer = QtCore.QTimer(self)
         self._ergebnis_timer.setSingleShot(True)
@@ -2642,6 +2756,36 @@ class MessenMixin:
                             f" border: 1px solid {bg}; }}")
         else:
             b.setStyleSheet("QPushButton { font-weight: 700; }")
+
+    def _lambda_gross_takt(self, now: Optional[float] = None):
+        """Große Lambda-Anzeige statt des Diagramms, solange „#LAMBDA HAND“ läuft und kein Lauf: aus _kacheln_takt.
+        Die Dauer zählt PyST selbst ab dem Moment, in dem die Basis Hand meldet (lam.hand_s heißt je nach Firmware
+        Rest oder Dauer). Im Lauf und nach einem Klick auf die Anzeige steht wieder das Diagramm da."""
+        g = getattr(self, "lambda_gross", None)
+        if g is None:
+            return
+        now = time.time() if now is None else now
+        lam = self.page_hw.lam if (self.link is not None and self.link.is_basis) else None
+        if lam is None or not lam.known or not lam.hand:
+            self._lam_hand_t0 = None
+            self._lam_gross_zu = False
+            g.verbergen()
+            return
+        if self._lam_hand_t0 is None:
+            self._lam_hand_t0 = now
+        if self._lam_gross_zu or self._lauf_aktiv():
+            g.verbergen()
+            return
+        neu = not g.isVisible()
+        g.zeige(*lambda_gross(lam, self._live, self.page_settings.lambda_radio.isChecked(), now - self._lam_hand_t0))
+        if neu:                                    # Anweisung und Ergebnis bleiben darüber
+            for oben in (self.ergebnis_gross, self.anweisung):
+                if oben.isVisible():
+                    oben.raise_()
+
+    def _lambda_gross_schliessen(self):
+        self._lam_gross_zu = True
+        self.lambda_gross.verbergen()
 
     def _lambda_meldung(self, text: str):
         from . import farben
@@ -3404,6 +3548,7 @@ class MessenMixin:
         if self.link is None and self._live:
             self._live = {}
         self._kacheln_zeigen()
+        self._lambda_gross_takt(now)
 
     def _kacheln_zeigen(self, alle: bool = False):
         if not hasattr(self, "live_kacheln"):

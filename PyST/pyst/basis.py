@@ -84,7 +84,8 @@ LAMBDA_GRUND = {
 }
 
 
-LAMBDA_HAND_S = 120                 # „#LAMBDA HAND“: so lange heizt die Basis ohne Motor (WBB_HAND_MS der Firmware)
+# „#LAMBDA HAND“ (heizen ohne Motor): Basis ab 0.4.2 ohne Zeitgrenze bis „#LAMBDA 0“, Basis 0.4.1 schaltet nach
+# 120 s auf Bereitschaft zurück. PyST unterscheidet das nicht: Es zeigt, was die Basis meldet (LambdaStatus.hand).
 
 
 def lambda_hand_alt(lines: List[str]) -> bool:
@@ -104,7 +105,8 @@ class LambdaStatus:
     rest_s: int = 0
     motor: bool = False
     uv: bool = False
-    hand_s: int = 0              # Rest von „#LAMBDA HAND“ (Heizen ohne Motor), 0 = nicht aktiv; ab Basis 0.4.1
+    hand_s: int = 0              # „#LAMBDA HAND“ (Heizen ohne Motor): 0 = nicht aktiv, sonst aktiv – Basis ab
+    #                              0.4.2 Sekunden seit Beginn, Basis 0.4.1 Restsekunden von 120. Nur != 0 auswerten.
 
     @property
     def known(self) -> bool:
@@ -135,7 +137,7 @@ class LambdaStatus:
         """Restzeit und Grund in Worten."""
         grund = LAMBDA_GRUND.get(self.grund, self.grund) if self.grund not in ("", "-") else ""
         if self.st == "heizt":
-            return grund or (f"ohne Motor, noch {_mmss(self.hand_s)}" if self.hand and not self.motor else "Motor läuft")
+            return grund or ("ohne Motor" if self.hand and not self.motor else "Motor läuft")
         if self.st == "scharf":
             warte = "Motor läuft" if self.motor else "wartet auf Motor"
             return f"{grund or warte}, aus in {_mmss(self.rest_s)}"
@@ -160,9 +162,9 @@ def lambda_event_text(a: List[str]) -> str:
     if st == "abgelehnt":
         return f"Lambda abgelehnt: {LAMBDA_GRUND.get(why, why)}"
     if st == "heizt":
-        return "Lambda heizt" + (" (ohne Motor, 2 min)" if why == "hand" else "")
+        return "Lambda heizt" + (" (ohne Motor)" if why == "hand" else "")
     quelle = {"pc": "von PyST", "t4": "an der Zange", "auto": "Automatik", "motor_weg": "Motor weg",
-              "hand_ende": "2 min ohne Motor vorbei",
+              "hand_ende": "2 min ohne Motor vorbei",      # nur Basis 0.4.1
               "unterspannung": "12 V zu niedrig", "kein_can": "F042 meldet sich nicht"}.get(why, why)
     return f"Lambda bereit ({quelle})"
 
@@ -571,7 +573,7 @@ class BasisCommands:
         return self.command(f"#LAMBDA {1 if on else 0}")
 
     def lambda_hand(self) -> List[str]:
-        """Heizen ohne erkannten Motor, die Basis begrenzt das auf LAMBDA_HAND_S (ab Basis 0.4.1, sonst #ERR)."""
+        """Heizen ohne erkannten Motor bis „#LAMBDA 0“ (Basis ab 0.4.2; 0.4.1 begrenzt auf 120 s, davor #ERR)."""
         return self.command("#LAMBDA HAND")
 
     # --- Zange

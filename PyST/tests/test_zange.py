@@ -355,34 +355,32 @@ class BasisSim(unittest.TestCase):
         return l.lambda_status(), l.ser
 
     def test_lambda_hand(self):
-        """#LAMBDA HAND: heizt ohne Motor, zweiter Befehl verlängert nicht, nach der Zeit zurück auf bereit mit neuer
-        Abschaltzeit, #LAMBDA 0 beendet, ältere Basis lehnt ab."""
+        """#LAMBDA HAND (Basis ab 0.4.2): heizt ohne Motor und ohne Zeitgrenze, zweiter Befehl ändert nichts, die
+        Abschaltzeit läuft solange nicht ab, #LAMBDA 0 beendet, Basis vor 0.4.1 lehnt ab."""
         l = self.l
         st, sim = self.sim_lambda()
         self.assertEqual((st.st, st.hand_s), ("aus", 0))
         self.assertTrue(link.DynoLink.ok(l.lambda_hand()))
         st = l.lambda_status()
         self.assertEqual((st.st, st.motor, st.hand), ("heizt", False, True))
-        self.assertTrue(110 < st.hand_s <= 120)
+        self.assertGreaterEqual(st.hand_s, 1)
         self.assertIn("ohne Motor", st.detail)
         self.assertTrue(wait_until(lambda: any("ohne Motor" in e.text for e in l.drain_events())))
-        bis = sim.lam_hand_until
-        l.lambda_hand()                                    # läuft noch: keine Verlängerung
-        self.assertEqual(sim.lam_hand_until, bis)
+        seit = sim.lam_hand_t0
+        l.lambda_hand()                                    # läuft schon: der Beginn bleibt
+        self.assertEqual(sim.lam_hand_t0, seit)
         sim.settings["sim_u12"] = "10.2"                   # Unterspannung sperrt weiter
         self.assertTrue(wait_until(lambda: l.lambda_status().st == "scharf"))
         self.assertTrue(l.lambda_status().low_voltage)
         sim.settings["sim_u12"] = "13.8"
         self.assertTrue(wait_until(lambda: l.lambda_status().st == "heizt"))
-        sim.lam_t_ref -= 500.0                             # die Abschaltzeit läuft in der Hand-Zeit nicht ab
-        sim.lam_hand_until = time.time() - 0.01            # Hand-Zeit vorbei
-        self.assertTrue(wait_until(lambda: l.lambda_status().st == "scharf"))
+        sim.lam_t_ref -= 500.0                             # die Abschaltzeit läuft nicht ab, solange Hand läuft
+        sim.lam_hand_t0 -= 3600.0                          # eine Stunde später: heizt immer noch
+        time.sleep(0.3)
         st = l.lambda_status()
-        self.assertEqual(st.hand_s, 0)
-        self.assertGreater(st.rest_s, 170)                 # Abschaltzeit neu
-        self.assertTrue(wait_until(lambda: any("2 min ohne Motor vorbei" in e.text for e in l.drain_events())))
-        self.assertTrue(link.DynoLink.ok(l.lambda_hand()))  # danach neu startbar
-        self.assertEqual(l.lambda_status().st, "heizt")
+        self.assertEqual((st.st, st.hand), ("heizt", True))
+        self.assertGreaterEqual(st.hand_s, 3600)
+        self.assertGreater(st.rest_s, 170)
         l.lambda_set(False)
         st = l.lambda_status()
         self.assertEqual((st.st, st.hand_s), ("aus", 0))
