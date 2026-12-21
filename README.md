@@ -25,6 +25,8 @@ diesem Stand gebaut; der F446-Build ist bitgleich mit `firmware/stm32/bin/PST-ST
 Mega 3.2.0 und F446 1.2.0 können die Analogeingänge senden (`#CAP …;ai=…`, `#AI <hz>`, Zeilen `A;…`, PST-Diag 1
 §11). Ohne `#AI` ist die Ausgabe wie bei 3.1.0 bzw. 1.1.0, LabVIEW merkt nichts. PyST ab 1.4.2 nutzt das.
 
+Basis STM 0.4.1: `#LAMBDA HAND` (Lambda heizen ohne erkannten Motor, 2 min) und Empfindlichkeit der Zange in der `#ZANGE`-Zeile (`empf_mv`, `spitze_mv`, `agc`, `zrpm`). PyST ab 1.5 nutzt beides.
+
 ## Lizenzhinweise der enthaltenen Drittsoftware
 
 | Software | Lizenz | in |
