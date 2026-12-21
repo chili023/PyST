@@ -1804,6 +1804,8 @@ LAMBDA_KNOPF = "Lambda ein"
 LAMBDA_KNOPF_BREITE = 136                    # der Text ändert die Zeile nicht
 LAMBDA_ECKE = 10                             # Abstand der Knöpfe „Diagramm zeigen“ / „Lambda groß zeigen“ zur Ecke
 LAMBDA_BLINK_S = 3.0                         # große Lambda-Anzeige: so lange blinkt sie zu jeder vollen Minute
+LAMBDA_MAGER = 1.6                           # Lambda ohne Motor: steht Lambda so lange darüber, läuft der Motor
+LAMBDA_MAGER_S = 20.0                        # nicht mehr -> PyST schaltet die Heizung aus („#LAMBDA 0“)
 
 
 def lambda_knopf(lam) -> Tuple[str, str, str, bool]:
@@ -1873,11 +1875,13 @@ def lauf_stand(seite) -> Tuple[List[str], str]:
     return zeilen, tip
 
 
-def lambda_gross(lam, live: Dict[str, Any], lam_mode: bool, seit_s: float) -> Tuple[str, str, str, str, bool]:
+def lambda_gross(lam, live: Dict[str, Any], lam_mode: bool, seit_s: float,
+                 aus_in: Optional[float] = None) -> Tuple[str, str, str, str, bool]:
     """Inhalt der großen Lambda-Anzeige: (Wert, Einheit, Zeile darunter, Stufe, blinkt). lam = basis.LambdaStatus mit
     laufendem „#LAMBDA HAND“, live = Live-Werte der Messen-Seite ("lam", "afr"), lam_mode = Anzeige als Lambda statt
     AFR, seit_s = so lange läuft Hand schon. Zu jeder vollen Minute blinkt die Anzeige LAMBDA_BLINK_S lang als
-    Erinnerung, dass die Sonde ohne Motor heizt – abgeschaltet wird nichts."""
+    Erinnerung, dass die Sonde ohne Motor heizt. aus_in = Sekunden, bis PyST wegen Lambda über LAMBDA_MAGER
+    abschaltet (None = Lambda liegt darunter)."""
     seit = max(0, int(seit_s))
     dauer = f"heizt ohne Motor seit {seit // 60}:{seit % 60:02d}" if not lam.motor else \
         f"Motor läuft · Lambda von Hand seit {seit // 60}:{seit % 60:02d}"
@@ -1887,9 +1891,13 @@ def lambda_gross(lam, live: Dict[str, Any], lam_mode: bool, seit_s: float) -> Tu
         return "–", "", "12 V zu niedrig: Die Sonde heizt nicht", theme.FEHLER, blinkt
     if v is None:
         return "–", "", "Sonde heizt auf … · " + dauer, theme.WARNUNG, blinkt
+    stufe = theme.GUT
+    if aus_in is not None:
+        dauer = f"über {zahl(LAMBDA_MAGER, 1)}: aus in {max(0, int(math.ceil(aus_in)))} s · {dauer}"
+        stufe = theme.WARNUNG
     if lam_mode:
-        return zahl(v, 2), "Lambda", f"AFR {zahl(afr, 1)} · {dauer}", theme.GUT, blinkt
-    return zahl(afr, 1), "AFR", f"Lambda {zahl(v, 2)} · {dauer}", theme.GUT, blinkt
+        return zahl(v, 2), "Lambda", f"AFR {zahl(afr, 1)} · {dauer}", stufe, blinkt
+    return zahl(afr, 1), "AFR", f"Lambda {zahl(v, 2)} · {dauer}", stufe, blinkt
 
 
 class LambdaGross(QtWidgets.QFrame):
@@ -2400,6 +2408,7 @@ class MessenMixin:
         self.lambda_gross = LambdaGross(self.plot)     # Lambda ohne Motor: statt des Diagramms (_lambda_gross_takt)
         self.lambda_gross.geschlossen.connect(self._lambda_gross_schliessen)
         self._lam_hand_t0: Optional[float] = None  # seit wann „#LAMBDA HAND“ läuft (None = läuft nicht)
+        self._lam_mager_t0: Optional[float] = None  # seit wann Lambda ohne Motor über LAMBDA_MAGER steht
         self._lam_gross_zu = False                 # „Diagramm zeigen“ gedrückt: bis „Lambda groß zeigen“ bzw. neu ein
         self.lambda_zurueck = QtWidgets.QPushButton("Lambda groß zeigen", self.plot)
         self.lambda_zurueck.setToolTip("Lambda ohne Motor läuft: wieder den Lambda-Wert groß statt des Diagramms zeigen")
@@ -2786,6 +2795,7 @@ class MessenMixin:
         lam = self.page_hw.lam if (self.link is not None and self.link.is_basis) else None
         if lam is None or not lam.known or not lam.hand:
             self._lam_hand_t0 = None
+            self._lam_mager_t0 = None
             self._lam_gross_zu = False
             g.verbergen()
             z.hide()
@@ -2793,6 +2803,7 @@ class MessenMixin:
         if self._lam_hand_t0 is None:
             self._lam_hand_t0 = now
         lauf = self._lauf_aktiv()
+        aus_in = self._lambda_mager_wache(lam, lauf, now)
         if self._lam_gross_zu and not lauf:        # Diagramm gewählt: Knopf für den Weg zurück
             z.adjustSize()
             z.move(self.plot.width() - z.width() - LAMBDA_ECKE, LAMBDA_ECKE)
@@ -2805,11 +2816,31 @@ class MessenMixin:
             g.verbergen()
             return
         neu = not g.isVisible()
-        g.zeige(*lambda_gross(lam, self._live, self.page_settings.lambda_radio.isChecked(), now - self._lam_hand_t0))
+        g.zeige(*lambda_gross(lam, self._live, self.page_settings.lambda_radio.isChecked(), now - self._lam_hand_t0,
+                              aus_in))
         if neu:                                    # Anweisung und Ergebnis bleiben darüber
             for oben in (self.ergebnis_gross, self.anweisung):
                 if oben.isVisible():
                     oben.raise_()
+
+    def _lambda_mager_wache(self, lam, lauf: bool, now: float) -> Optional[float]:
+        """Lambda ohne Motor: Steht Lambda LAMBDA_MAGER_S lang ohne Unterbrechung über LAMBDA_MAGER, läuft der Motor
+        nicht mehr (die Sonde misst Luft) -> Heizung aus. Gilt nur, solange die Basis keinen Motor erkennt und kein
+        Lauf läuft; ohne Messwert (Sonde heizt auf) zählt nichts. -> Sekunden bis zum Abschalten oder None."""
+        v = self._live.get("lam")
+        if lauf or lam.motor or v is None or v <= LAMBDA_MAGER:
+            self._lam_mager_t0 = None
+            return None
+        if self._lam_mager_t0 is None:
+            self._lam_mager_t0 = now
+        rest = LAMBDA_MAGER_S - (now - self._lam_mager_t0)
+        if rest > 0:
+            return rest
+        self._lam_mager_t0 = None                  # bleibt Hand an (Befehl verloren), nach weiteren 20 s noch einmal
+        self.page_hw.lambda_hand_aus()
+        self._lambda_meldung(f"Lambda aus: {zahl(LAMBDA_MAGER_S)} s lang über {zahl(LAMBDA_MAGER, 1)}, "
+                             "der Motor läuft nicht")
+        return 0.0
 
     def _lambda_gross_schliessen(self):
         self._lam_gross_zu = True

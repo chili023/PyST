@@ -1,4 +1,4 @@
-# PyST 1.5
+# PyST 1.5.1
 
 Bedienung mit Bildern: [Wiki](https://github.com/chili023/PyST/wiki)
 
@@ -451,10 +451,10 @@ Lambda ohne Motor: Knopf **Lambda ein** in der Kopfzeile von Messen (`#LAMBDA HA
 Zange und bei stehender Rolle, etwa im Leerlauf. Mit Basis ab 0.4.2 ohne Zeitgrenze, bis **Lambda aus** gedrückt wird
 (Basis 0.4.1 schaltet nach 2 min auf Bereitschaft zurück, ältere lehnen ab). Solange das läuft, steht statt des
 Diagramms der Lambda-Wert groß da, darunter AFR bzw. Lambda und seit wann die Sonde heizt. Zu jeder vollen Minute
-blinkt die Anzeige 3 s gelb als Erinnerung; abgeschaltet wird nichts. **Diagramm zeigen** oben rechts in der Anzeige
+blinkt die Anzeige 3 s gelb als Erinnerung. Steht Lambda 20 s lang ohne Unterbrechung über 1,6, läuft der Motor nicht mehr: PyST schaltet die Heizung dann aus und meldet es (die Anzeige zählt vorher herunter). Das gilt nur, solange die Basis keinen Motor erkennt und kein Lauf läuft. **Diagramm zeigen** oben rechts in der Anzeige
 holt das Diagramm zurück, **Lambda groß zeigen** an derselben Stelle im Diagramm die große Anzeige; im Lauf steht
 immer das Diagramm da. Denselben Knopf **Lambda ein** / **Lambda aus** gibt es im Reiter Oszi / Dauermessung, daneben
-steht Lambda als Zahl; der Linienschreiber hat dort den Kanal „Lambda“ (AFR bleibt unter „Kanäle …“ wählbar). Achtung: Fällt der PC aus, heizt die Sonde weiter, bis die Basis stromlos ist. Nur bei
+steht Lambda als Zahl; der Linienschreiber hat dort den Kanal „Lambda“ (AFR bleibt unter „Kanäle …“ wählbar). Achtung: Fällt der PC aus, heizt die Sonde weiter, bis die Basis stromlos ist (die Abschaltung über 1,6 macht PyST, nicht die Basis). Nur bei
 warmem Abgas einschalten, Kondenswasser im kalten Auspuff kann die Sonde zerstören.
 
 **Tasten der Zange** (Einstellungen › Zange › Tasten der Zange, Zange ab 0.1.3, Basis ab 0.2.3): Fest in der Firmware und ohne PC nutzbar sind Einschalten, T1

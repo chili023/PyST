@@ -924,6 +924,13 @@ class HardwarePage(QtWidgets.QScrollArea):
         else:
             self.bg.submit("lam_set", link.lambda_hand, self._lambda_hand_done)
 
+    def lambda_hand_aus(self):
+        """Heizung aus, von der Messen-Seite: Lambda ohne Motor stand zu lange über der Magergrenze."""
+        link = self.link
+        if link is None or not link.is_basis:
+            return
+        self.bg.submit("lam_set", lambda: link.lambda_set(False), self._lambda_hand_done)
+
     def _lambda_hand_done(self, res, err):
         if err is None and lambda_hand_alt(res or []):
             text = "Lambda ohne Motor braucht die Basis-Firmware ab 0.4.1 (Einstellungen › Firmware)"

@@ -134,7 +134,8 @@ bestätigt*), siehe [Übersetzung](Übersetzung.md#mit-den-zangentasten).
 **Lambda ohne Motor** (Leerlauf, ohne Zange, Rolle steht): Knopf **Lambda ein** in der Kopfzeile von Messen. Die
 Sonde heizt, bis **Lambda aus** gedrückt wird (Basis ab 0.4.2; Basis 0.4.1 nur 2 min). Statt des Diagramms steht
 solange der Lambda-Wert groß da; zu jeder vollen Minute blinkt die Anzeige 3 s gelb als Erinnerung, dass die Sonde
-heizt. **Diagramm zeigen** (oben rechts in der Anzeige) holt das Diagramm zurück, **Lambda groß zeigen** an
+heizt. Steht Lambda 20 s lang über 1,6 (Motor aus), schaltet PyST die Heizung von selbst aus; die Anzeige zählt
+vorher herunter. **Diagramm zeigen** (oben rechts in der Anzeige) holt das Diagramm zurück, **Lambda groß zeigen** an
 derselben Stelle die große Anzeige; im Lauf steht immer das Diagramm da. Im Reiter **Oszi / Dauermessung** gibt es
 denselben Knopf, daneben Lambda als Zahl und im Linienschreiber den Kanal „Lambda“. Fällt der PC aus, heizt die Sonde weiter, bis die
 Basis stromlos ist.
