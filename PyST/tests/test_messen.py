@@ -973,6 +973,60 @@ class Messen(unittest.TestCase):
             w._lambda_knopf_stand()
         self.assertFalse(w.page_oszi.lambda_btn.isEnabled())
 
+    def test_lambda_ohne_motor_mager_aus(self):
+        """Lambda ohne Motor: 20 s ohne Unterbrechung über 1,6 -> PyST schaltet die Heizung aus und meldet es."""
+        from pyst import basis
+        L = basis.LambdaStatus
+        heizt = L("heizt", "-", 180, False, False, 5)
+
+        class Link:
+            is_basis = True
+
+        w = self.w
+        hw = w.page_hw
+        g = w.lambda_gross
+        aus = []
+        alt = (w.link, hw.lam, dict(w._live), hw.lambda_hand_aus)
+        try:
+            hw.lambda_hand_aus = lambda: aus.append(1)
+            w.link, hw.lam = Link(), heizt
+            w._live = {"lam": 0.98, "afr": 14.4}
+            w._lambda_gross_takt(100.0)
+            w._lambda_gross_takt(500.0)                                            # fett oder normal: nie aus
+            self.assertEqual(aus, [])
+            w._live = {"lam": 1.8, "afr": 26.5}
+            w._lambda_gross_takt(1000.0)
+            self.assertIn("aus in 20 s", g.unter.text())
+            w._lambda_gross_takt(1015.0)
+            self.assertIn("aus in 5 s", g.unter.text())
+            w._live = {"lam": 1.2, "afr": 17.6}                                    # kurz darunter: zählt neu
+            w._lambda_gross_takt(1016.0)
+            self.assertNotIn("aus in", g.unter.text())
+            w._live = {"lam": 1.8, "afr": 26.5}
+            w._lambda_gross_takt(1017.0)
+            w._lambda_gross_takt(1036.9)
+            self.assertEqual(aus, [])
+            w._lambda_gross_takt(1037.0)
+            self.assertEqual(aus, [1])
+            self.assertIn("über 1,6", w.band.text())
+            w._lambda_gross_takt(1040.0)                                           # nicht bei jedem Takt noch einmal
+            self.assertEqual(aus, [1])
+            w._live = {}                                                           # Sonde heizt auf: kein Wert, zählt nicht
+            w._lambda_gross_takt(2000.0)
+            w._lambda_gross_takt(2100.0)
+            self.assertEqual(aus, [1])
+            hw.lam = L("heizt", "-", 180, True, False, 5)                          # Basis erkennt Motor: Sache der Basis
+            w._live = {"lam": 1.8, "afr": 26.5}
+            w._lambda_gross_takt(3000.0)
+            w._lambda_gross_takt(3100.0)
+            self.assertEqual(aus, [1])
+            self.assertEqual(mp.lambda_gross(heizt, {"lam": 1.8, "afr": 26.5}, True, 5.0, 4.2)[2:4],
+                             ("AFR 26,5 · über 1,6: aus in 5 s · heizt ohne Motor seit 0:05", theme.WARNUNG))
+        finally:
+            w.link, hw.lam, w._live, hw.lambda_hand_aus = alt
+            w._lambda_gross_takt()
+            w._lambda_knopf_stand()
+
     def test_laufliste_als_seitenleiste(self):
         w = self.w
         self._laeufe(2)

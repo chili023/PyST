@@ -2,7 +2,7 @@
 
 Open-Source-Leistungsprüfstand (Rollenprüfstand):
 
-- **PyST 1.5** – PC-Software in Python/Qt für **Mac, Linux (Raspberry Pi) und Windows**.
+- **PyST 1.5.1** – PC-Software in Python/Qt für **Mac, Linux (Raspberry Pi) und Windows**.
   Rechnet wie LabVIEW 3.2.1 (an echten Läufen geprüft: gleiche Pmax und n(Pmax)), mit Datenbank für
   Fahrzeuge/Setups/Läufe, Auswerter im Stil von MegaLogViewer, PDF/CSV-Export, Import von LabVIEW-Läufen.
 - **Neue Oberfläche (1.4.1):** Tag-, Nacht- und Auto-Thema mit geprüftem Kontrast, Statusleiste mit farbigen Feldern
@@ -21,6 +21,8 @@ Open-Source-Leistungsprüfstand (Rollenprüfstand):
   Lambda-Anzeige ohne Motor (Basis ab 0.4.1), Empfindlichkeit der Zange beim Einmessen der Übersetzung, eigene
   Firmware-Datei direkt in der Zeile des Geräts flashen, **Ordner importieren** mit Fahrzeugen und Setups aus den
   Ordnernamen. Siehe [Release Notes 1.5](docs/RELEASE_NOTES_1.5.md).
+- **Neu in 1.5.1:** Lambda ohne Motor schaltet von selbst ab, wenn Lambda 20 s lang über 1,6 steht (Motor aus).
+  Siehe [Release Notes 1.5.1](docs/RELEASE_NOTES_1.5.1.md).
 - **Neu in 1.4.4:** Klima-Plausibilisierung (unplausibles Klima wird nicht korrigiert, deutliche Warnung bei stummem
   Klimasensor), in der Auswertung Skala links für die angeklickte Kurve und Fähnchen am Cursor. Siehe
   [Release Notes 1.4.4](docs/RELEASE_NOTES_1.4.4.md).
