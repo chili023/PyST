@@ -236,9 +236,10 @@ class SettingsPage(QtWidgets.QScrollArea):
         self.filter_mode.setMinimumContentsLength(12)
         self.filter_mode.setCurrentIndex(0 if self.filter_seconds else 1)
         self.filter_form.addRow("Filter in", self.filter_mode)
+        from .einst_widgets import RatioSpinBox
         for group, fields in PARAM_FIELDS.items():
             for key, label, lo, hi, dec in fields:
-                sp = QtWidgets.QDoubleSpinBox()
+                sp = RatioSpinBox() if key == "ratio" else QtWidgets.QDoubleSpinBox()
                 sp.setRange(lo, hi)
                 sp.setDecimals(dec)
                 if dec == 2 and key.endswith("_s"):
@@ -530,7 +531,7 @@ class DatabasePage(QtWidgets.QWidget):
     changed = QtCore.Signal()
     use_setup = QtCore.Signal(int, int)        # vehicle_id, setup_id
 
-    def __init__(self, db: Database):
+    def __init__(self, db: Database, roll_circ=1.57):
         super().__init__()
         self.db = db
         self.vid: Optional[int] = None
@@ -581,7 +582,7 @@ class DatabasePage(QtWidgets.QWidget):
         top.addRow("Name", self.sname)
         top.addRow("Notiz", self.snotiz)
         sl.addLayout(top)
-        self.sform = SetupForm()
+        self.sform = SetupForm(roll_circ=roll_circ)
         sl.addWidget(self.sform, 1)
         right.addWidget(sbox, 1)
 
@@ -729,7 +730,8 @@ class MainWindow(MessenMixin, QtWidgets.QMainWindow):
         self.setCentralWidget(central)
         self.ratio_mess = tasten.UebersetzungMessung()
         self.page_settings = SettingsPage(self.settings)
-        self.page_db = DatabasePage(self.db)
+        self.page_db = DatabasePage(self.db, roll_circ=lambda: self.page_settings.fields["roll_circ"].value())
+        self.page_settings.fields["roll_circ"].valueChanged.connect(lambda _v=None: self.page_db.sform.update_ratio())
         self.viewer = LogViewer(self.db, self._viewer_channels)
         self.page_rusefi = RusefiPage(self.settings, lambda: save_settings(self.settings))
         self.page_oszi = OsziPage(self.settings, lambda: save_settings(self.settings), lambda: self.link,
@@ -1762,6 +1764,12 @@ class MainWindow(MessenMixin, QtWidgets.QMainWindow):
         extra = {n: cut(v) for n, v in self._ecu_extra_live_alle(r).items()}
         self.plot.set_curves(LIVE_KEY, cut(r.n), cut(r.ps), cut(r.nm), cut(lambda_from_afr(r.afr)), cut(r.egt),
                              cut(egt2), color="#000000", width=3.0, rescale=False, extra=extra)
+        if not self.vorherige_kurven_an():
+            for key in list(self.plot.items) + list(self.plot.bands):
+                if key != LIVE_KEY:
+                    self.plot.remove(key)
+            self._gezeichnet = []
+            self._legende_zeigen()
         self._update_max_display()
 
     # ------------------------------------------------------------------ Datenverwaltung

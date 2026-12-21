@@ -257,3 +257,32 @@ class WastedSpark(QtWidgets.QCheckBox):
         self.blockSignals(False)
         self.setText(self.TEXT if st != QtCore.Qt.PartiallyChecked else
                      f"Wasted Spark – eingestellt sind {v:g} Imp/U".replace(".", ","))
+
+
+class RatioSpinBox(QtWidgets.QDoubleSpinBox):
+    """QDoubleSpinBox, das beim Einfuegen/Tippen sowohl Punkt als auch Komma (und Leerzeichen) akzeptiert."""
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
+        super().__init__(parent)
+        self.lineEdit().installEventFilter(self)
+
+    def _norm(self, text: str) -> str:
+        dec = self.locale().decimalPoint()
+        other = "." if dec == "," else ","
+        return text.strip().replace(other, dec)
+
+    def validate(self, text: str, pos: int):
+        return super().validate(self._norm(text), pos)
+
+    def valueFromText(self, text: str) -> float:
+        return super().valueFromText(self._norm(text))
+
+    def eventFilter(self, obj, ev):
+        if obj is self.lineEdit() and ev.type() == QtCore.QEvent.KeyPress and ev.matches(QtGui.QKeySequence.Paste):
+            cb = QtWidgets.QApplication.clipboard()
+            if cb is not None and not obj.hasSelectedText():
+                raw = self._norm(cb.text())
+                state, _t, _p = super().validate(raw, len(raw))
+                if state == QtGui.QValidator.Acceptable:
+                    obj.selectAll()
+        return super().eventFilter(obj, ev)

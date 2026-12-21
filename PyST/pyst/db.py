@@ -76,6 +76,7 @@ SETUP_FIELDS = [
         ("gegendruckfeder", "Gegendruckfeder", "text"),
         ("riemen", "Riemen / Kette", "text"),
         ("reifen", "Reifen / Luftdruck", "text"),
+        ("reifenumfang", "Reifenumfang [cm]", "num"),
     ]),
     ("Ein- und Auslass", [
         ("luftfilter", "Luftfilter", "text"),

@@ -26,6 +26,7 @@ from typing import Any, Callable, List, Optional, Sequence, Tuple
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import tasten, theme
+from .einst_widgets import RatioSpinBox
 from .kacheln import zahl
 from .runner import ACTIVE
 
@@ -300,7 +301,7 @@ class AbgleichDialog(QtWidgets.QDialog):
         self.knoepfe: dict = {}
         for d in SCHRITTE:
             spalte.addWidget(self._knopf(d))
-        self.spin = QtWidgets.QDoubleSpinBox()
+        self.spin = RatioSpinBox()
         self.spin.setRange(self.feld.minimum(), self.feld.maximum())
         self.spin.setDecimals(3)
         self.spin.setSingleStep(0.05)

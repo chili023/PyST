@@ -68,7 +68,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import analog, mittelwert, tasten, theme
 from .abgleich_dialog import AbgleichDialog, skala_bereich
-from .einst_widgets import WastedSpark
+from .einst_widgets import RatioSpinBox, WastedSpark
 from .bg import wait_in_thread, waiting
 from .channels import fault_text, lambda_from_afr
 from .db import (ART_LAUF, ECU_PREFIX, LIVE_KANAELE, LIVE_MAX, LIVE_STANDARD, MESSPLAETZE, SCHNELLWERT_MAX,
@@ -96,6 +96,7 @@ MW_BREITE = 3.6                            # Linienbreite Mittelwert (Laeufe 2,0
 LIVE_EINSPALTIG = 4                        # mehr Live-Plaetze: zweispaltig und kompakt (MINI)
 ANWEISUNG_HALTEN_S = 0.6                   # grosse Anweisung (ausser GAS WEG) so lange nach dem letzten Zustand
 AUTO_MITTEL = "auto_mittel"                # Einstellung (bool, Standard False): Ø automatisch mitteln
+VORHERIGE_KURVEN = "vorherige_kurven"      # Einstellung (bool, Standard True): auch vorherige Kurven im Diagramm zeigen
 AUTO_KEY = "auto_mittel"                   # Schluessel des automatischen Mittelwerts im Diagramm
 AUTO_ROLLE = QtCore.Qt.UserRole + 1        # markiert Kopf und Zeile des automatischen Mittelwerts in der Laufliste
 AUTO_TEXT = "Ø automatisch mitteln"
@@ -2195,7 +2196,7 @@ class LaufEinstellungen(QtWidgets.QFrame):
     def _spiegel(self, key: str) -> QtWidgets.QDoubleSpinBox:
         """Drehfeld, das das gleichnamige Feld der Rolle/Lauf-Seite spiegelt (in beide Richtungen)."""
         src = self.seite.fields[key]
-        sp = QtWidgets.QDoubleSpinBox()
+        sp = RatioSpinBox() if key == "ratio" else QtWidgets.QDoubleSpinBox()
         sp.setRange(src.minimum(), src.maximum())
         sp.setDecimals(src.decimals())
         sp.setSingleStep(src.singleStep())
@@ -2423,7 +2424,20 @@ class MessenMixin:
         self.result_label = ErgebnisText()
         self.result_label.setFixedHeight(18)
         self.result_label.setContentsMargins(6, 0, 6, 0)
-        cl.addWidget(self.result_label)
+        self.vorherige_kurven_btn = QtWidgets.QPushButton()
+        self.vorherige_kurven_btn.setCheckable(True)
+        self.vorherige_kurven_btn.setFixedHeight(22)
+        self.vorherige_kurven_btn.setToolTip(
+            "Ein: bis zu 5 Läufe gleichzeitig im Diagramm (Standard). "
+            "Aus: nur die aktuelle Kurve anzeigen, frühere Läufe bleiben gespeichert.")
+        self._vorherige_kurven_knopf(self.vorherige_kurven_an())
+        self.vorherige_kurven_btn.toggled.connect(self.vorherige_kurven_setzen)
+        bottom_row = QtWidgets.QHBoxLayout()
+        bottom_row.setContentsMargins(0, 0, 6, 0)
+        bottom_row.setSpacing(6)
+        bottom_row.addWidget(self.result_label, 1)
+        bottom_row.addWidget(self.vorherige_kurven_btn)
+        cl.addLayout(bottom_row)
         self._cursor_lauf: Optional[str] = None    # Lauf, dessen Werte die rechte Spalte gerade am Cursor zeigt
 
         # ---- Laeufe links (Seitenleiste)
@@ -2648,7 +2662,7 @@ class MessenMixin:
     def _zuendimpulse_an_zange(self, imp: float):
         """Haken „Wasted Spark“ geklickt: im gewählten Setup speichern und an die Zange geben."""
         from .db import WASTED_SPARK
-        from .einst_widgets import WastedSpark as WS
+        from .einst_widgets import RatioSpinBox, WastedSpark as WS
         sid = self.setup_combo.currentData()
         an = abs(imp - WS.AN) < 1e-6
         if sid and self.db.set_setup_extra(sid, WASTED_SPARK, an):
@@ -3092,7 +3106,7 @@ class MessenMixin:
         """Setup gewählt: gespeicherten Haken „Wasted Spark“ übernehmen (Zündung [Imp/U] 1 oder 0,5). Setups ohne den
         Wert lassen die Einstellung, wie sie ist."""
         from .db import WASTED_SPARK
-        from .einst_widgets import WastedSpark as WS
+        from .einst_widgets import RatioSpinBox, WastedSpark as WS
         if WASTED_SPARK not in setup or not hasattr(self, "page_settings"):
             return
         imp = WS.AN if setup[WASTED_SPARK] else WS.AUS
@@ -4002,10 +4016,37 @@ class MessenMixin:
         return erg
 
     # ------------------------------------------------------------------ Diagramm
+    def vorherige_kurven_an(self) -> bool:
+        return bool(self.settings.get(VORHERIGE_KURVEN, True))
+
+    def _vorherige_kurven_knopf(self, an: bool):
+        btn = getattr(self, "vorherige_kurven_btn", None)
+        if btn is None:
+            return
+        if btn.isChecked() != an:
+            btn.blockSignals(True)
+            btn.setChecked(an)
+            btn.blockSignals(False)
+        btn.setText("Vorherige Kurven: Ein" if an else "Vorherige Kurven: Aus")
+
+    def vorherige_kurven_setzen(self, an: bool):
+        an = bool(an)
+        if self.settings.get(VORHERIGE_KURVEN, True) != an:
+            self.settings[VORHERIGE_KURVEN] = an
+            _speichern(self.settings)
+        self._vorherige_kurven_knopf(an)
+        self._redraw_runs()
+
     def _redraw_runs(self):
         fest, roll = getattr(self, "_plaetze", ([], []))
         laeufe = getattr(self, "_laeufe", {})
         ids = [i for i in fest + roll if i in laeufe and laeufe[i].sichtbar]
+        if not self.vorherige_kurven_an():
+            if LIVE_KEY in self.plot.data:
+                ids = []
+            elif ids:
+                echte = [laeufe[i] for i in ids if not laeufe[i].ist_mittelwert] or [laeufe[i] for i in ids]
+                ids = [max(echte, key=lambda r: (r.datum or "", r.id)).id]
         keys = {str(i) for i in ids}
         for key in list(self.plot.items) + list(self.plot.bands):
             if key not in (LIVE_KEY, AUTO_KEY) and key not in keys:
@@ -4075,7 +4116,7 @@ class MessenMixin:
         """Automatischer Mittelwert aus den Laeufen im Diagramm (auto_mittel_quellen) -> (Angaben, "") bzw.
         (None, Grund). Angaben: erg (MittelwertErgebnis), ids (Quellen, neueste zuerst), vid, sid, name (Vorschlag
         beim Speichern), titel (mit „(automatisch)“). Gleiche Quellen und Auswertungen: das letzte Ergebnis."""
-        if not self.auto_mittel_an():
+        if not self.auto_mittel_an() or not self.vorherige_kurven_an():
             return None, ""
         rows = [self._laeufe[i] for i in self._gezeichnet if i in self._laeufe]
         setups = {r.id: self.db.lauf_setup(r) for r in rows if not r.ist_mittelwert}
