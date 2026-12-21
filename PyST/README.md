@@ -1,4 +1,4 @@
-# PyST 1.4.5
+# PyST 1.5
 
 Bedienung mit Bildern: [Wiki](https://github.com/chili023/PyST/wiki)
 

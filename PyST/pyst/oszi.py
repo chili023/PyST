@@ -235,7 +235,7 @@ class OsziPage(QtWidgets.QWidget):
         # die Dauermessung zeichnet nur mit und stoesst die Ausgabe nicht an
         self.lauf_aktiv: Callable[[], bool] = lambda: False
         self.selected = [c for c in settings.get("oszi_kanaele", DEFAULT_LIVE) if c in LIVE_CHANNELS] or DEFAULT_LIVE
-        # Kanal „Lambda“ gibt es ab 1.4.5: wer bis dahin AFR gewählt hatte, bekommt einmal Lambda an dessen Stelle
+        # Kanal „Lambda“ gibt es ab 1.5: wer bis dahin AFR gewählt hatte, bekommt einmal Lambda an dessen Stelle
         # (AFR bleibt unter „Kanäle …“ wählbar)
         if not settings.get("oszi_lambda_kanal"):
             settings["oszi_lambda_kanal"] = True
