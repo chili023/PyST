@@ -600,6 +600,58 @@ class FirmwareSeite(unittest.TestCase):
         self.assertEqual(befehle[0][:5], ["avrdude", "-p", "m2560", "-c", "wiring"])
         self.assertIn("/dev/ttyACM5", befehle[0])
 
+    def test_eigene_datei_in_der_zeile(self):
+        """Expertenmodus: „Datei wählen …“ und der Knopf derselben Zeile gehören zusammen – mit eigener Datei flasht
+        die Zeile diese Datei (nie die aus dem Repo), „erzwingen“ gilt aus der Zeile, „✕“ stellt zurück."""
+        from PySide6 import QtWidgets
+        p = self.page
+        p.schalter.setChecked(True)
+        self.remote(**{flash.MEGA: "3.2.0"})
+        p.installiert = {flash.MEGA: "3.2.0"}
+        p._ports({"mega": ["/dev/ttyACM1"]}, None)
+        z = p.zeilen["mega"]
+        self.assertEqual((z.b_los.text(), z.verfuegbar.text()), ("Flashen", "3.2.0"))
+        self.assertTrue(z.b_online.isHidden())
+        self.assertFalse(hasattr(p, "ziel_wahl"))                       # kein zweiter Ort für die Dateiwahl mehr
+        befehle, repo = [], []
+        with tempfile.TemporaryDirectory() as t:
+            neu = schreibe(t, "pst-mega-3.3.0.hex", ihex(b"\x0c\x94" * 20 + b"Version 3.3.0"))
+            alt = schreibe(t, "pst-mega-3.1.0.hex", ihex(b"\x0c\x94" * 20 + b"Version 3.1.0"))
+            self.assertFalse(p.datei_waehlen(flash.MEGA, os.path.join(t, "fehlt.hex")))
+            self.assertIn("nicht verwendbar", p.status.text())
+            self.assertNotIn(flash.MEGA, p.eigene)
+            with mock.patch.object(flash, "find_avrdude", lambda: ["avrdude"]), \
+                    mock.patch.object(p, "_port_fuer", lambda _k: "/dev/ttyACM5"), \
+                    mock.patch.object(p, "run", lambda key, cmd: befehle.append(cmd)), \
+                    mock.patch.object(p, "aktualisieren", lambda ziele, **kw: repo.append((ziele, kw))), \
+                    mock.patch.object(QtWidgets.QMessageBox, "question",
+                                      lambda *_a, **_k: QtWidgets.QMessageBox.Yes):
+                self.assertTrue(p.datei_waehlen(flash.MEGA, neu))
+                self.assertEqual(z.verfuegbar.text(), "3.3.0 · eigene Datei")
+                self.assertEqual(z.b_los.text(), "Datei flashen")
+                self.assertTrue(z.b_los.isEnabled())
+                self.assertFalse(z.b_online.isHidden())
+                self.assertIn("neuer", z.zustand.text())
+                p.zeile_los("mega")
+                self.assertEqual((len(befehle), repo), (1, []))
+                self.assertTrue(any(neu in teil for teil in befehle[0]))
+                self.assertTrue(p.datei_waehlen(flash.MEGA, alt))       # ältere Datei: nur mit Haken der Zeile
+                self.assertIn("erzwingen", p.status.text())
+                self.assertIn("älter", z.zustand.text())
+                p.zeile_los("mega")
+                self.assertEqual(len(befehle), 1)
+                self.assertIn("erzwingen", p.status.text())
+                z.erzwingen.setChecked(True)
+                p.zeile_los("mega")
+                self.assertEqual(len(befehle), 2)
+                self.assertTrue(any(alt in teil for teil in befehle[1]))
+                p.datei_verwerfen(flash.MEGA)                           # zurück zum Repo
+                self.assertEqual((z.b_los.text(), z.verfuegbar.text()), ("Flashen", "3.2.0"))
+                self.assertTrue(z.b_online.isHidden())
+                p.zeile_los("mega")
+                self.assertEqual(repo, [([flash.MEGA], {"frage": True, "erzwingen": True})])
+                self.assertEqual(len(befehle), 2)
+
     def test_f446_ueber_laufwerk(self):
         p = self.page
         usb = []

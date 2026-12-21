@@ -18,6 +18,13 @@ Ablauf (ordner_importieren):
   3. Terminal-Mitschnitte: einmal der Dialog mit den Pruefstandsdaten (share_ui.ImportParamsDialog) fuer alle.
   4. importieren(): mit db.import_file / db.import_pyst (dieselbe Logik wie der Datei-Import), Fortschritt mit
      Abbrechen; Ergebnisbericht importiert / uebersprungen / Fehler mit Grund (Bericht, ergebnis_zeigen).
+
+Fahrzeuge und Setups aus den Ordnernamen (Haken im Dialog, Standard bei Sammlungen mit Unterordnern): Der oberste
+Ordner unter dem gewaehlten ist das Fahrzeug, der Rest des Pfads das Setup („Akra / nach Valencia“). Je oberstem
+Ordner laesst sich umstellen, dass erst seine Unterordner die Fahrzeuge sind (RS125 › RS125_Chris, RS125_SR1 …,
+ebenen_vorschlag raet das). Vorhandene Fahrzeuge/Setups gleichen Namens werden wiederverwendet, ein zweiter Import
+legt also nichts doppelt an. Neue Setups bekommen den Ordner und die uebrigen Dateien darin (PDF, Logs …) als Notiz
+und „Wasted Spark“ aus Zuendung [Imp/U] ihrer Laeufe (ordner_zuordnung, Anleger).
 """
 import datetime as _dt
 import hashlib
@@ -82,6 +89,8 @@ class Bericht:
     uebersprungen: List[Tuple[str, str]] = field(default_factory=list)   # (Pfad, Grund)
     fehler: List[Tuple[str, str]] = field(default_factory=list)          # (Pfad, Grund)
     abgebrochen: bool = False
+    fahrzeuge_neu: List[str] = field(default_factory=list)               # aus den Ordnernamen angelegt
+    setups_neu: List[str] = field(default_factory=list)                  # „Fahrzeug › Setup“
 
     @property
     def ids(self) -> List[int]:
@@ -270,12 +279,145 @@ def suchen(db, ordner: str, fortschritt: Optional[Callable[[int, int, str], bool
     return funde
 
 
+# ============================================================================================== Ordner -> Fahrzeug/Setup
+EBENE_ORDNER, EBENE_UNTERORDNER = 1, 2         # das Fahrzeug ist der oberste Ordner bzw. erst dessen Unterordner
+SETUP_TRENNER = " / "
+BEILAGEN_MAX = 8
+
+
+def ordner_teile(f: Fund, basis: str) -> List[str]:
+    """Ordner des Funds relativ zum gewaehlten Ordner, als Liste. Laufordner zaehlen selbst nicht mit."""
+    ordner = os.path.dirname(f.pfad.rstrip(os.sep))
+    rel = os.path.relpath(ordner, basis)
+    return [] if rel in (".", "") or rel.startswith("..") else rel.split(os.sep)
+
+
+def _datum_ordner(name: str) -> bool:
+    """Ordner wie „220517“ oder „2024-05-17“: ein Messtag, kein Fahrzeug."""
+    z = name.replace("-", "").replace("_", "").replace(".", "")
+    return z.isdigit() and len(z) in (6, 8)
+
+
+def ebenen_vorschlag(funde: List[Fund], basis: str) -> dict:
+    """{oberster Ordner: EBENE_ORDNER | EBENE_UNTERORDNER}. Unterordner gelten als Fahrzeuge, wenn mindestens zwei
+    von ihnen Messungen enthalten und keiner nur ein Datum ist (RS125 › RS125_Chris, RS125_SR1 …)."""
+    unter: dict = {}
+    for f in funde:
+        t = ordner_teile(f, basis)
+        if t:
+            unter.setdefault(t[0], set())
+            if len(t) > 1:
+                unter[t[0]].add(t[1])
+    return {o: EBENE_UNTERORDNER if len(u) >= 2 and not any(_datum_ordner(x) for x in u) else EBENE_ORDNER
+            for o, u in unter.items()}
+
+
+def ordner_zuordnung(f: Fund, basis: str, ebenen: Optional[dict] = None) -> Tuple[str, str]:
+    """(Fahrzeug, Setup) aus dem Ordner des Funds; "" = keines (Dateien direkt im gewaehlten Ordner bzw. direkt im
+    Fahrzeugordner). Unterordner als Fahrzeug: „R6“ + „Andi RJ27“ -> „R6 Andi RJ27“; wiederholt der Unterordner den
+    Namen schon („RS125“ + „RS125_Chris“), bleibt es bei „RS125_Chris“."""
+    t = ordner_teile(f, basis)
+    if not t:
+        return "", ""
+    if (ebenen or {}).get(t[0], EBENE_ORDNER) == EBENE_UNTERORDNER and len(t) > 1:
+        fz = t[1] if t[1].lower().startswith(t[0].lower()) else f"{t[0]} {t[1]}"
+        rest = t[2:]
+    else:
+        fz, rest = t[0], t[1:]
+    return fz.strip(), SETUP_TRENNER.join(x.strip() for x in rest)
+
+
+def _beilagen(ordner: str) -> str:
+    """Uebrige Dateien des Ordners (PDF, Logs, Tabellen …), die kein Lauf sind – fuer die Notiz."""
+    try:
+        namen = sorted(n for n in os.listdir(ordner) if os.path.isfile(os.path.join(ordner, n))
+                       and not n.startswith(".") and not n.lower().endswith((".xml", storage.PYST_EXT)))
+    except OSError:
+        return ""
+    if not namen:
+        return ""
+    mehr = f" und {len(namen) - BEILAGEN_MAX} weitere" if len(namen) > BEILAGEN_MAX else ""
+    return "Weitere Dateien im Ordner: " + ", ".join(namen[:BEILAGEN_MAX]) + mehr
+
+
+class Anleger:
+    """Fahrzeuge und Setups nach Namen finden oder anlegen (ein Import = ein Anleger, er merkt sich die Zuordnung).
+    Gross/Klein zaehlt beim Wiederfinden nicht. fertig() traegt bei den neu angelegten Setups „Wasted Spark“ nach."""
+
+    def __init__(self, db, basis: str, bericht: Bericht):
+        self.db, self.basis, self.b = db, basis, bericht
+        self._fz = {(r["name"] or "").strip().lower(): r["id"] for r in db.vehicles()}
+        self._setups: dict = {}                    # (vid, name.lower()) -> sid
+        self._neu: dict = {}                       # sid -> [Imp/U der importierten Laeufe]
+
+    def ids(self, f: Fund, fahrzeug: str, setup: str) -> Tuple[Optional[int], Optional[int]]:
+        if not fahrzeug:
+            return None, None
+        ordner = os.path.dirname(f.pfad.rstrip(os.sep))
+        vid = self._fz.get(fahrzeug.lower())
+        if vid is None:
+            teile = ordner_teile(f, self.basis)
+            n = len(teile) - (len(setup.split(SETUP_TRENNER)) if setup else 0)
+            quelle = os.path.join(self.basis, *teile[:max(1, n)])
+            notiz = "\n".join(x for x in (f"Aus dem Ordner-Import: {os.path.relpath(quelle, self.basis)}",
+                                          _beilagen(quelle)) if x)
+            vid = self.db.save_vehicle({"modell": fahrzeug, "notiz": notiz})
+            self._fz[fahrzeug.lower()] = vid
+            self.b.fahrzeuge_neu.append(fahrzeug)
+        if not setup:
+            return vid, None
+        key = (vid, setup.lower())
+        if key not in self._setups:
+            for r in self.db.setups(vid):
+                self._setups.setdefault((vid, (r["name"] or "").strip().lower()), r["id"])
+        sid = self._setups.get(key)
+        if sid is None:
+            notiz = "\n".join(x for x in (f"Aus dem Ordner-Import: {os.path.relpath(ordner, self.basis)}",
+                                          _beilagen(ordner)) if x)
+            sid = self.db.save_setup(vid, setup, {}, notiz)
+            self._setups[key] = sid
+            self._neu[sid] = []
+            self.b.setups_neu.append(f"{fahrzeug} › {setup}")
+        return vid, sid
+
+    def lauf(self, sid: Optional[int], rid: int):
+        """Importierten Lauf merken: Zuendung [Imp/U] fuer „Wasted Spark“ des neuen Setups."""
+        if sid not in self._neu:
+            return
+        import json
+        r = self.db.con.execute("SELECT params FROM runs WHERE id=?", (rid,)).fetchone()
+        try:
+            self._neu[sid].append(float(json.loads(r["params"] or "{}").get("imp")))
+        except (TypeError, ValueError, KeyError):
+            pass
+
+    def fertig(self):
+        from .db import WASTED_SPARK
+        for sid, imps in self._neu.items():
+            for wert, an in ((1.0, True), (0.5, False)):
+                if imps and sum(abs(i - wert) < 1e-6 for i in imps) * 2 > len(imps):   # Mehrheit der Laeufe
+                    self.db.set_setup_extra(sid, WASTED_SPARK, an)
+
+
 # ============================================================================================== importieren
 def importieren(db, funde: List[Fund], vehicle_id=None, setup_id=None, params=None,
-                fortschritt: Optional[Callable[[int, int, str], bool]] = None) -> Bericht:
+                fortschritt: Optional[Callable[[int, int, str], bool]] = None,
+                aus_ordnern: Optional[Callable[[Fund], Tuple[str, str]]] = None, basis: str = "") -> Bericht:
     """Gewaehlte Funde mit der Logik des Datei-Imports uebernehmen. params: Pruefstandsdaten fuer Mitschnitte
-    (None = Mitschnitte werden uebersprungen). fortschritt(i, n, pfad) -> False = abbrechen."""
+    (None = Mitschnitte werden uebersprungen). fortschritt(i, n, pfad) -> False = abbrechen.
+    aus_ordnern(Fund) -> (Fahrzeug, Setup): Fahrzeuge und Setups nach den Ordnernamen finden bzw. anlegen
+    (ordner_zuordnung, basis = gewaehlter Ordner); sonst gelten vehicle_id/setup_id fuer alle."""
     b = Bericht()
+    anleger = Anleger(db, basis, b) if aus_ordnern is not None else None
+    fest = (vehicle_id, setup_id)
+    try:
+        return _importieren(db, funde, fest, params, fortschritt, aus_ordnern, anleger, b)
+    finally:
+        if anleger is not None:
+            anleger.fertig()
+
+
+def _importieren(db, funde, fest, params, fortschritt, aus_ordnern, anleger, b: Bericht) -> Bericht:
     for i, f in enumerate(funde):
         if fortschritt is not None and fortschritt(i, len(funde), f.pfad) is False:
             b.abgebrochen = True
@@ -288,6 +430,11 @@ def importieren(db, funde: List[Fund], vehicle_id=None, setup_id=None, params=No
             b.uebersprungen.append((f.pfad, "Terminal-Mitschnitt ohne Prüfstandsdaten (Dialog abgebrochen)"))
             continue
         try:
+            vehicle_id, setup_id = fest
+            if anleger is not None:
+                fz, setup = aus_ordnern(f)
+                if fz:                                 # Dateien ohne Unterordner behalten die feste Zuordnung
+                    vehicle_id, setup_id = anleger.ids(f, fz, setup)
             if f.art == ART_PYST:
                 vorher = {r["id"] for r in db.con.execute("SELECT id FROM runs")}
                 ids = db.import_pyst(f.pfad, vehicle_id=vehicle_id, setup_id=setup_id)
@@ -299,6 +446,8 @@ def importieren(db, funde: List[Fund], vehicle_id=None, setup_id=None, params=No
                 rid = db.import_file(f.pfad, vehicle_id=vehicle_id, setup_id=setup_id,
                                      params=params if f.art == ART_MITSCHNITT else None)
                 b.importiert.append((f.pfad, rid))
+                if anleger is not None:
+                    anleger.lauf(setup_id, rid)
         except Exception as exc:
             b.fehler.append((f.pfad, str(exc).replace(f.pfad, os.path.basename(f.pfad)) or type(exc).__name__))
     return b
@@ -308,9 +457,15 @@ def bericht_text(b: Bericht, basis: str = "") -> Tuple[str, str]:
     """(Kurztext, Einzelheiten) fuer den Ergebnisbericht."""
     rel = lambda p: os.path.relpath(p, basis) if basis and p.startswith(basis) else p
     kurz = f"Importiert: {len(b.importiert)} Lauf/Läufe\nÜbersprungen: {len(b.uebersprungen)}\nFehler: {len(b.fehler)}"
+    if b.fahrzeuge_neu or b.setups_neu:
+        kurz += f"\nNeu angelegt: {len(b.fahrzeuge_neu)} Fahrzeug(e), {len(b.setups_neu)} Setup(s)"
     if b.abgebrochen:
         kurz += "\n\nDer Import wurde abgebrochen."
     teile = []
+    if b.fahrzeuge_neu:
+        teile.append("NEUE FAHRZEUGE\n" + "\n".join(f"  {n}" for n in b.fahrzeuge_neu))
+    if b.setups_neu:
+        teile.append("NEUE SETUPS\n" + "\n".join(f"  {n}" for n in b.setups_neu))
     if b.importiert:
         teile.append("IMPORTIERT\n" + "\n".join(f"  {rel(p)}" for p, _r in b.importiert))
     if b.uebersprungen:
@@ -325,7 +480,8 @@ class OrdnerImportDialog(QtWidgets.QDialog):
     """Vorschau vor dem Import: je Fund Haken, Datei/Ordner (relativ zum gewaehlten Ordner), Datum, erkannt als,
     Status. Neue Laeufe sind gewaehlt, Duplikate und Unlesbares nicht (Unlesbares laesst sich nicht waehlen).
     Unten die Zuordnung Fahrzeug/Setup (Standard: das aktuelle)."""
-    SPALTEN = ["Datei / Ordner", "Datum", "Erkannt als", "Status"]
+    SPALTEN = ["Datei / Ordner", "Datum", "Erkannt als", "Status", "Fahrzeug › Setup"]
+    SP_ZIEL = 4
 
     def __init__(self, funde: List[Fund], basis: str, db, vid=None, sid=None, parent=None):
         super().__init__(parent)
@@ -364,7 +520,7 @@ class OrdnerImportDialog(QtWidgets.QDialog):
                 for c in range(len(self.SPALTEN)):
                     it.setForeground(c, QtGui.QBrush(QtGui.QColor(theme.farbe("dim"))))
             t.addTopLevelItem(it)
-        for c, w in enumerate((420, 130, 260)):
+        for c, w in enumerate((360, 120, 190, 150)):
             t.setColumnWidth(c, w)
         t.itemChanged.connect(lambda *_a: self._zaehlen())
         self.liste = t
@@ -381,8 +537,42 @@ class OrdnerImportDialog(QtWidgets.QDialog):
         knoepfe.addStretch(1)
         lay.addLayout(knoepfe)
 
+        # Fahrzeuge und Setups aus den Ordnernamen: je oberstem Ordner „Ordner“ oder „Unterordner“ als Fahrzeug
+        self.ebenen = ebenen_vorschlag([f for f in self.funde if f.importierbar], basis)
+        self.aus_ordnern = QtWidgets.QCheckBox("Fahrzeuge und Setups aus den Ordnernamen anlegen")
+        self.aus_ordnern.setStyleSheet("font-weight: 600;")
+        self.aus_ordnern.setToolTip("Der oberste Ordner ist das Fahrzeug, die Ordner darunter das Setup. Vorhandene "
+                                    "Fahrzeuge und Setups gleichen Namens werden wiederverwendet.")
+        self.aus_ordnern.setChecked(len(self.ebenen) >= 2)     # eine Sammlung: mehrere Ordner mit Messungen
+        self.aus_ordnern.setEnabled(bool(self.ebenen))
+        lay.addWidget(self.aus_ordnern)
+        self.ebenen_tab = QtWidgets.QTreeWidget()
+        self.ebenen_tab.setHeaderLabels(["Oberster Ordner", "Messungen", "Fahrzeug ist …"])
+        self.ebenen_tab.setRootIsDecorated(False)
+        self.ebenen_tab.setMaximumHeight(150)
+        self.ebenen_wahl = {}
+        zahl = {}
+        for f in self.funde:
+            teile = ordner_teile(f, basis)
+            if teile and f.importierbar:
+                zahl[teile[0]] = zahl.get(teile[0], 0) + 1
+        for o in sorted(self.ebenen, key=str.lower):
+            it = QtWidgets.QTreeWidgetItem([o, str(zahl.get(o, 0)), ""])
+            self.ebenen_tab.addTopLevelItem(it)
+            c = QtWidgets.QComboBox()
+            c.addItem("der Ordner selbst", EBENE_ORDNER)
+            c.addItem("jeder Unterordner", EBENE_UNTERORDNER)
+            c.setCurrentIndex(c.findData(self.ebenen[o]))
+            c.currentIndexChanged.connect(lambda _i, o=o, c=c: self._ebene(o, c.currentData()))
+            self.ebenen_tab.setItemWidget(it, 2, c)
+            self.ebenen_wahl[o] = c
+        self.ebenen_tab.setColumnWidth(0, 300)
+        lay.addWidget(self.ebenen_tab)
+        self.aus_ordnern.toggled.connect(lambda _on: self._ziele())
+
         zuordnung = QtWidgets.QHBoxLayout()
-        zuordnung.addWidget(QtWidgets.QLabel("Zuordnen zu Fahrzeug"))
+        self.l_zuordnen = QtWidgets.QLabel("Zuordnen zu Fahrzeug")
+        zuordnung.addWidget(self.l_zuordnen)
         self.fahrzeug = QtWidgets.QComboBox()
         self.fahrzeug.addItem("ohne Fahrzeug", None)
         for r in db.vehicles():
@@ -411,6 +601,32 @@ class OrdnerImportDialog(QtWidgets.QDialog):
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
         self._zaehlen()
+        self._ziele()
+
+    def _ebene(self, ordner: str, ebene: int):
+        self.ebenen[ordner] = ebene
+        self._ziele()
+
+    def _ziele(self):
+        """Spalte „Fahrzeug › Setup“ und die feste Zuordnung unten nach dem Haken."""
+        an = self.aus_ordnern.isChecked()
+        self.ebenen_tab.setVisible(an)
+        self.l_zuordnen.setText("Dateien ohne Unterordner: Fahrzeug" if an else "Zuordnen zu Fahrzeug")
+        self.liste.setColumnHidden(self.SP_ZIEL, not an)
+        if not an:
+            return
+        for it, f in zip(self._items(), self.funde):
+            fz, setup = ordner_zuordnung(f, self.basis, self.ebenen)
+            text = (fz + (f" › {setup}" if setup else "")) if fz else "wie unten gewählt"
+            it.setText(self.SP_ZIEL, text)
+            it.setToolTip(self.SP_ZIEL, text)
+
+    def ordner_regel(self) -> Optional[Callable[[Fund], Tuple[str, str]]]:
+        """Zuordnung nach den Ordnernamen (Haken gesetzt) oder None (feste Zuordnung)."""
+        if not self.aus_ordnern.isChecked():
+            return None
+        ebenen = dict(self.ebenen)
+        return lambda f: ordner_zuordnung(f, self.basis, ebenen)
 
     def _setups(self, sid=None):
         self.setup.clear()
@@ -508,6 +724,7 @@ def ordner_importieren(win, ordner: str = "") -> Optional[Bericht]:
         return None
     wahl = dlg.ausgewaehlt()
     vid, sid = dlg.zuordnung()
+    regel = dlg.ordner_regel()
     logs = [f.pfad for f in wahl if f.art == ART_MITSCHNITT]
     params = None
     if logs:
@@ -515,8 +732,10 @@ def ordner_importieren(win, ordner: str = "") -> Optional[Bericht]:
         if pd.exec() == QtWidgets.QDialog.Accepted:
             params = pd.params()
     fs = _Fortschritt(win, "Ordner importieren", "Läufe übernehmen …")
-    b = importieren(win.db, wahl, vid, sid, params, fs)
+    b = importieren(win.db, wahl, vid, sid, params, fs, aus_ordnern=regel, basis=ordner)
     fs.fertig()
+    if b.fahrzeuge_neu or b.setups_neu:
+        win._reload_vehicle_combo(win.vehicle_combo.currentData(), win.setup_combo.currentData())
     nicht = [f for f in funde if f not in wahl]
     b.uebersprungen += [(f.pfad, f.fehler or ("schon vorhanden" if f.duplikat else "nicht gewählt")) for f in nicht]
     win._reload_runs()

@@ -35,6 +35,7 @@ LIVE_CHANNELS = {
     "Rolle × Übersetzung": ("1/min", "#2e7d32"),
     "Übersetzung": ("nKW/nR", "#6a1b9a"),
     "Messfrequenz": ("Hz", "#37474f"),
+    "Lambda": ("Lambda", "#ef6c00"),
     "AFR": ("AFR", "#ef6c00"),
     "EGT 1": ("°C", "#ad1457"),
     "EGT 2": ("°C", "#4e342e"),
@@ -139,6 +140,7 @@ def live_values(f, p: DynoParams) -> Dict[str, float]:
     n_ign = f.ign_hz * 60.0 / p.imp if p.imp else 0.0
     v = {"Drehzahl Zündung": n_ign, "Drehzahl Rolle": n_roll, "Rolle × Übersetzung": n_roll * p.ratio,
          "Übersetzung": n_ign / n_roll if n_roll > 1.0 else np.nan, "Messfrequenz": f.rate,
+         "Lambda": f.afr / 14.7 if f.afr > 0.5 else np.nan,
          "AFR": f.afr if f.afr > 0.5 else np.nan, "EGT 1": f.egt1, "EGT 2": f.egt2,
          "n_roll": n_roll, "n_ign": n_ign, "imp": p.imp}
     if f.diag:
@@ -233,6 +235,13 @@ class OsziPage(QtWidgets.QWidget):
         # die Dauermessung zeichnet nur mit und stoesst die Ausgabe nicht an
         self.lauf_aktiv: Callable[[], bool] = lambda: False
         self.selected = [c for c in settings.get("oszi_kanaele", DEFAULT_LIVE) if c in LIVE_CHANNELS] or DEFAULT_LIVE
+        # Kanal „Lambda“ gibt es ab 1.5: wer bis dahin AFR gewählt hatte, bekommt einmal Lambda an dessen Stelle
+        # (AFR bleibt unter „Kanäle …“ wählbar)
+        if not settings.get("oszi_lambda_kanal"):
+            settings["oszi_lambda_kanal"] = True
+            if "AFR" in self.selected and "Lambda" not in self.selected:
+                self.selected = ["Lambda" if c == "AFR" else c for c in self.selected]
+                settings["oszi_kanaele"] = self.selected
 
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(6, 4, 6, 4)
@@ -275,6 +284,19 @@ class OsziPage(QtWidgets.QWidget):
         self.rec_label = QtWidgets.QLabel("keine Aufzeichnung")
         self.rec_label.setMinimumWidth(260)
         top.add_gruppe(self.rec_btn, self.rec_label)
+        # Lambda ein/aus wie auf Messen (Hauptfenster setzt Text und Farbe mit set_lambda_knopf und hängt den Klick an
+        # hw_page.lambda_hand), daneben der Lambda-Wert als Zahl
+        self.lambda_btn = QtWidgets.QPushButton("Lambda ein")
+        self.lambda_btn.setAccessibleName("Lambda-Heizung")
+        self.lambda_btn.setFixedHeight(32)
+        self.lambda_btn.setMinimumWidth(120)
+        self.lambda_btn.setEnabled(False)
+        self.lambda_wert = QtWidgets.QLabel("λ –")
+        self.lambda_wert.setMinimumWidth(96)
+        self.lambda_wert.setToolTip("Lambda aus dem letzten Telegramm (AFR / 14,7)")
+        self.lambda_wert.setStyleSheet("font-size: 22px; font-weight: 800;")
+        theme.bei_wechsel(self.lambda_btn, lambda _t: self._lambda_knopf_stil())
+        top.add_gruppe(self.lambda_btn, self.lambda_wert)
         self.marker_edit = QtWidgets.QLineEdit()
         self.marker_edit.setPlaceholderText("Marker-Text, z.B. „Kabel bewegt“")
         self.marker_edit.setMinimumWidth(160)
@@ -295,6 +317,35 @@ class OsziPage(QtWidgets.QWidget):
         QtGui.QShortcut(QtGui.QKeySequence("F2"), self, activated=self.add_marker,
                         context=QtCore.Qt.WidgetWithChildrenShortcut)
         return top
+
+    def set_lambda_knopf(self, text: str, tip: str, stufe: str, an: bool):
+        """Knopf „Lambda ein/aus“ wie auf der Messen-Seite (messen_page.lambda_knopf)."""
+        b = self.lambda_btn
+        if b.text() != text:
+            b.setText(text)
+        b.setToolTip(tip)
+        b.setEnabled(an)
+        if b.property("stufe") != stufe:
+            b.setProperty("stufe", stufe)
+            self._lambda_knopf_stil()
+
+    def _lambda_knopf_stil(self):
+        b = self.lambda_btn
+        stufe = b.property("stufe") or ""
+        if stufe in (theme.GUT, theme.WARNUNG, theme.FEHLER):
+            bg, fg, _sym = theme.status_farben(stufe)
+            b.setStyleSheet(f"QPushButton {{ font-weight: 700; background: {bg}; color: {fg};"
+                            f" border: 1px solid {bg}; }}")
+        else:
+            b.setStyleSheet("QPushButton { font-weight: 700; }")
+
+    def _lambda_wert_zeigen(self):
+        """Lambda aus dem letzten Telegramm als Zahl neben dem Knopf; ohne Verbindung oder kalte Sonde „λ –“."""
+        st = self.store
+        v = st.v["Lambda"][st.n - 1] if st.n and self.link is not None else np.nan
+        text = "λ " + (f"{v:.2f}".replace(".", ",") if np.isfinite(v) else "–")
+        if self.lambda_wert.text() != text:
+            self.lambda_wert.setText(text)
 
     def _build_recorder(self):
         w = QtWidgets.QWidget()
@@ -881,6 +932,7 @@ class OsziPage(QtWidgets.QWidget):
             return
         self._last_draw = now
         st = self.store
+        self._lambda_wert_zeigen()
         if not self.plots:
             return
         t_end = st.t[st.n - 1] if st.n else 0.0

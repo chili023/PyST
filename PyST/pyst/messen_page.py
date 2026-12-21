@@ -68,6 +68,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import analog, mittelwert, tasten, theme
 from .abgleich_dialog import AbgleichDialog, skala_bereich
+from .einst_widgets import WastedSpark
 from .bg import wait_in_thread, waiting
 from .channels import fault_text, lambda_from_afr
 from .db import (ART_LAUF, ECU_PREFIX, LIVE_KANAELE, LIVE_MAX, LIVE_STANDARD, MESSPLAETZE, SCHNELLWERT_MAX,
@@ -1798,6 +1799,40 @@ class LaufFertig(SetupFenster):
         self.notiz.end(False)
 
 
+# =============================================================================================== Lambda-Knopf
+LAMBDA_KNOPF = "Lambda ein"
+LAMBDA_KNOPF_BREITE = 136                    # der Text ändert die Zeile nicht
+LAMBDA_ECKE = 10                             # Abstand der Knöpfe „Diagramm zeigen“ / „Lambda groß zeigen“ zur Ecke
+LAMBDA_BLINK_S = 3.0                         # große Lambda-Anzeige: so lange blinkt sie zu jeder vollen Minute
+
+
+def lambda_knopf(lam) -> Tuple[str, str, str, bool]:
+    """(Text, Tooltip, Stufe, bedienbar) des Knopfs „Lambda ein/aus“ auf der Messen-Seite. lam = basis.LambdaStatus
+    oder None (keine Basis). Ein = „#LAMBDA HAND“: heizen ohne Zange und bei stehender Rolle, ab Basis 0.4.2 ohne
+    Zeitgrenze (0.4.1: 2 min). Aus = „#LAMBDA 0“. Solange das läuft, steht statt des Diagramms die große
+    Lambda-Anzeige (LambdaGross)."""
+    if lam is None or not lam.known:
+        return (LAMBDA_KNOPF, "Lambda-Heizung: PST Basis nicht verbunden" if lam is None else
+                "Lambda-Heizung: Basis-Firmware ab 0.2.2 nötig", "", False)
+    if lam.st == "heizt" or lam.hand:
+        ohne_motor = lam.hand and not lam.motor
+        text = "Lambda aus"
+        tip = ("Sonde heizt ohne erkannten Motor, bis hier ausgeschaltet wird (Basis ab 0.4.2; 0.4.1 schaltet nach "
+               "2 min zurück). " if ohne_motor else "Sonde heizt, Motor läuft. ") + "Klick: Heizung aus."
+        if lam.low_voltage:
+            return text, "12 V zu niedrig: Die Sonde heizt nicht. Klick: Heizung aus.", theme.FEHLER, True
+        return text, tip, theme.GUT if lam.st == "heizt" else theme.WARNUNG, True
+    tip = ("Lambda-Heizung einschalten, auch ohne Zange und bei stehender Rolle: Die Basis heizt ohne erkannten "
+           "Motor, bis hier wieder ausgeschaltet wird (Basis ab 0.4.2; 0.4.1 nur 2 min). Statt des Diagramms steht "
+           "solange der Lambda-Wert groß da.\n"
+           "Nur bei laufendem, warmem Motor einschalten: Kondenswasser im kalten Auspuff kann die Sonde zerstören.")
+    if lam.st == "scharf":
+        tip = "Sonde ist bereit (Vorheizen), " + lam.detail + ".\n" + tip
+    elif lam.detail:
+        tip = "Zuletzt: " + lam.detail + ".\n" + tip
+    return LAMBDA_KNOPF, tip, theme.WARNUNG if lam.st == "scharf" else "", True
+
+
 # =============================================================================================== Lauf-Einstellungen
 LAUF_FELDER = (("ratio", "Übersetzung nKW/nRolle"), ("ma_s", "Gleitender Mittelwert [s]"),
                ("dq_s", "Differenzenquotient ± [s]"), ("ma", "Gleitender Mittelwert [Punkte]"),
@@ -1836,6 +1871,119 @@ def lauf_stand(seite) -> Tuple[List[str], str]:
            + (f"{zahl(n_stop)} 1/min" if n_stop else "aus")
            + "\n\nKlick: Übersetzung, Filter, Start und Laufende ändern")
     return zeilen, tip
+
+
+def lambda_gross(lam, live: Dict[str, Any], lam_mode: bool, seit_s: float) -> Tuple[str, str, str, str, bool]:
+    """Inhalt der großen Lambda-Anzeige: (Wert, Einheit, Zeile darunter, Stufe, blinkt). lam = basis.LambdaStatus mit
+    laufendem „#LAMBDA HAND“, live = Live-Werte der Messen-Seite ("lam", "afr"), lam_mode = Anzeige als Lambda statt
+    AFR, seit_s = so lange läuft Hand schon. Zu jeder vollen Minute blinkt die Anzeige LAMBDA_BLINK_S lang als
+    Erinnerung, dass die Sonde ohne Motor heizt – abgeschaltet wird nichts."""
+    seit = max(0, int(seit_s))
+    dauer = f"heizt ohne Motor seit {seit // 60}:{seit % 60:02d}" if not lam.motor else \
+        f"Motor läuft · Lambda von Hand seit {seit // 60}:{seit % 60:02d}"
+    blinkt = seit_s >= 60.0 and (seit_s % 60.0) < LAMBDA_BLINK_S and int(seit_s * 2.0) % 2 == 0
+    v, afr = live.get("lam"), live.get("afr")
+    if lam.low_voltage:
+        return "–", "", "12 V zu niedrig: Die Sonde heizt nicht", theme.FEHLER, blinkt
+    if v is None:
+        return "–", "", "Sonde heizt auf … · " + dauer, theme.WARNUNG, blinkt
+    if lam_mode:
+        return zahl(v, 2), "Lambda", f"AFR {zahl(afr, 1)} · {dauer}", theme.GUT, blinkt
+    return zahl(afr, 1), "AFR", f"Lambda {zahl(v, 2)} · {dauer}", theme.GUT, blinkt
+
+
+class LambdaGross(QtWidgets.QFrame):
+    """Lambda ohne Motor („#LAMBDA HAND“, Knopf „Lambda ein“): deckt das Diagramm ganz ab und zeigt den Lambda-Wert
+    groß, darunter Zustand und Dauer. blinkt (lambda_gross) färbt die Fläche in der Warnfarbe. Der Knopf „Diagramm
+    zeigen“ oben rechts blendet aus (geschlossen); zurück geht es mit dem Knopf „Lambda groß zeigen“ an derselben
+    Stelle im Diagramm (MessenMixin.lambda_zurueck). Ein Klick irgendwo auf die Fläche tut nichts."""
+    geschlossen = QtCore.Signal()
+
+    def __init__(self, parent: QtWidgets.QWidget):
+        super().__init__(parent)
+        self.setObjectName("lambdagross")
+        self.b_diagramm = QtWidgets.QPushButton("Diagramm zeigen", self)
+        self.b_diagramm.setToolTip("Diagramm wieder zeigen – die Sonde heizt weiter, „Lambda aus“ schaltet ab")
+        self.b_diagramm.setFixedHeight(32)
+        self.b_diagramm.clicked.connect(self.geschlossen.emit)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(16, 12, 16, 16)
+        lay.setSpacing(4)
+        self.kopf = QtWidgets.QLabel("Lambda ohne Motor")
+        self.wert = QtWidgets.QLabel("–")
+        self.einheit = QtWidgets.QLabel("")
+        self.unter = QtWidgets.QLabel("")
+        for l in (self.kopf, self.wert, self.einheit, self.unter):
+            l.setAlignment(QtCore.Qt.AlignCenter)
+        self.unter.setWordWrap(True)
+        lay.addWidget(self.kopf)
+        lay.addStretch(1)
+        lay.addWidget(self.wert)
+        lay.addWidget(self.einheit)
+        lay.addStretch(1)
+        lay.addWidget(self.unter)
+        self.stufe, self.blink = theme.GUT, False
+        self._px = 0
+        parent.installEventFilter(self)
+        theme.bei_wechsel(self, lambda _t: self._stil())
+        self.hide()
+
+    def _stil(self):
+        T = theme.tokens()
+        bg, fg = T["panel"], T["text"]
+        zahl_fg = T["value"] if self.stufe == theme.GUT else theme.stufe_schrift(self.stufe)
+        if self.blink:
+            bg, fg, _sym = theme.status_farben(theme.WARNUNG)
+            zahl_fg = fg
+        px = self._px or 120
+        self.setStyleSheet(f"QFrame#lambdagross {{ background: {bg}; border: 1px solid {T['border']};"
+                           " border-radius: 5px; }")
+        self.kopf.setStyleSheet(f"font-size: 22px; font-weight: 700; color: {fg};")
+        self.wert.setStyleSheet(f"font-size: {px}px; font-weight: 800; color: {zahl_fg};")
+        self.einheit.setStyleSheet(f"font-size: {max(18, px // 5)}px; font-weight: 600; color: {fg};")
+        self.unter.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {fg};")
+
+    def schrift_px(self) -> int:
+        return self._px
+
+    def _platzieren(self):
+        p = self.parentWidget()
+        self.setGeometry(p.rect())
+        b = self.b_diagramm
+        b.adjustSize()
+        b.move(p.width() - b.width() - LAMBDA_ECKE, LAMBDA_ECKE)
+        b.raise_()
+        px = int(max(48, min(p.height() * 0.42, p.width() / 3.2)))     # „0,98“ füllt die Fläche, ohne anzustoßen
+        if px != self._px:
+            self._px = px
+            self._stil()
+
+    def zeige(self, wert: str, einheit: str, unter: str, stufe: str, blink: bool):
+        if self.wert.text() != wert:
+            self.wert.setText(wert)
+        if self.einheit.text() != einheit:
+            self.einheit.setText(einheit)
+        if self.unter.text() != unter:
+            self.unter.setText(unter)
+        if (stufe, blink) != (self.stufe, self.blink):
+            self.stufe, self.blink = stufe, blink
+            self._stil()
+        if not self.isVisible():
+            self._platzieren()
+            self.show()
+            self.raise_()
+
+    def verbergen(self):
+        if self.isVisible():
+            self.hide()
+
+    def mousePressEvent(self, ev):
+        ev.accept()                                # Klick geht nicht ins Diagramm darunter und schließt nichts
+
+    def eventFilter(self, obj, ev):
+        if obj is self.parentWidget() and ev.type() == QtCore.QEvent.Resize and self.isVisible():
+            self._platzieren()
+        return False
 
 
 class LaufKnopf(QtWidgets.QPushButton):
@@ -1927,34 +2075,59 @@ class LaufEinstellungen(QtWidgets.QFrame):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 10)
         lay.setSpacing(6)
+        # ganz oben: Wasted Spark (Zündung [Imp/U] 1 oder 0,5), wird im Setup gespeichert
+        lay.addWidget(abschnitt("ZÜNDUNG"))
+        self.wasted = WastedSpark(seite.fields["imp"])
+        self.wasted.setStyleSheet("font-weight: 600;")
+        lay.addWidget(self.wasted)
         lay.addWidget(abschnitt("ÜBERSETZUNG  nKW/nRolle"))
+        # Aufbau: oben Manuell (Wert eintragen oder von Hand abgleichen), darunter Automatik (Funkenmessung jedes
+        # Laufs, einmal einmessen, Wasted Spark). Die Art bleibt die Einstellung „uebersetzung_art“ (hand | funken).
         self.art: Dict[str, QtWidgets.QRadioButton] = {}
         self._gruppe = QtWidgets.QButtonGroup(self)
-        texte_art = {"hand": "von Hand (Wert eintragen oder einmessen)",
-                     "funken": "Funkenmessung (aus Zündung/Rolle jedes Laufs)"}
+        texte_art = {"hand": "Manuell", "funken": "Automatik: Funkenmessung (aus Zündung/Rolle jedes Laufs)"}
         for art, text in UEBERSETZUNG_ARTEN:
             rb = QtWidgets.QRadioButton(texte_art.get(art, text))
             rb.setToolTip(UEBERSETZUNG_TIP)
+            rb.setStyleSheet("font-weight: 600;")
             self._gruppe.addButton(rb)
             rb.toggled.connect(lambda an, art=art: an and self._art_gewaehlt(art))
-            lay.addWidget(rb)
             self.art[art] = rb
         self.spins: Dict[str, QtWidgets.QDoubleSpinBox] = {}
+        einzug = 22                                 # unter dem Text der Auswahlknöpfe
+
+        lay.addWidget(self.art["hand"])
         row = QtWidgets.QHBoxLayout()
+        row.setContentsMargins(einzug, 0, 0, 0)
         self.ratio_label = QtWidgets.QLabel("Übersetzung")
         row.addWidget(self.ratio_label)
         row.addWidget(self._spiegel("ratio"))
-        self.b_einmessen = QtWidgets.QPushButton("Übersetzung einmessen …")
-        self.b_einmessen.setToolTip("Übersetzung bei konstanter Drehzahl aus Zündung oder rusEFI einmessen")
-        self.b_einmessen.clicked.connect(self._einmessen)
-        row.addWidget(self.b_einmessen)
-        self.b_abgleich = QtWidgets.QPushButton("Live abgleichen …")
+        row.addWidget(QtWidgets.QLabel("oder"))
+        self.b_abgleich = QtWidgets.QPushButton("Von Hand abgleichen …")
         self.b_abgleich.setToolTip("Übersetzung von Hand live abgleichen: PST-Drehzahl (Rolle × Übersetzung) mit dem "
                                    "Drehzahlmesser des Motorrads vergleichen und mit Pfeilen verstellen")
         self.b_abgleich.clicked.connect(self._live_abgleich)
         row.addWidget(self.b_abgleich)
         row.addStretch(1)
         lay.addLayout(row)
+
+        lay.addSpacing(4)
+        lay.addWidget(self.art["funken"])
+        for art, rb in self.art.items():            # weitere Arten (heute keine) hinten an
+            if art not in ("hand", "funken"):
+                lay.addWidget(rb)
+        auto = QtWidgets.QVBoxLayout()
+        auto.setContentsMargins(einzug, 0, 0, 0)
+        auto.setSpacing(4)
+        arow = QtWidgets.QHBoxLayout()
+        self.b_einmessen = QtWidgets.QPushButton("Übersetzung einmessen …")
+        self.b_einmessen.setToolTip("Einmal bei konstanter Drehzahl aus Zündung oder rusEFI einmessen; der Wert steht "
+                                    "danach oben bei Manuell")
+        self.b_einmessen.clicked.connect(self._einmessen)
+        arow.addWidget(self.b_einmessen)
+        arow.addStretch(1)
+        auto.addLayout(arow)
+        lay.addLayout(auto)
         self.art_hinweis = QtWidgets.QLabel("")
         self.art_hinweis.setWordWrap(True)
         theme.rolle(self.art_hinweis, "neben")
@@ -2064,9 +2237,10 @@ class LaufEinstellungen(QtWidgets.QFrame):
         s = self.seite
         funken = (s.ratio_art.currentData() or "hand") == "funken"
         self.ratio_label.setText("Startwert" if funken else "Übersetzung")
-        self.art_hinweis.setText("Wird nach jedem Lauf aus Zündung/Rolle bestimmt und übernommen; bis dahin rechnen "
-                                 "Live-Kurve und Laufgrenzen mit dem Startwert." if funken else
-                                 "Gilt für jeden Lauf, bis sie geändert oder neu eingemessen wird.")
+        self.art_hinweis.setText("Automatik: Die Übersetzung wird nach jedem Lauf aus Zündung/Rolle bestimmt und "
+                                 "übernommen; bis dahin rechnen Live-Kurve und Laufgrenzen mit dem Startwert oben."
+                                 if funken else
+                                 "Manuell: Der Wert gilt für jeden Lauf, bis er geändert oder neu eingemessen wird.")
         self.filter_hinweis.setText(s.filter_label.text())
         self.b_standard.setEnabled(filter_text(s) != "Standard")
 
@@ -2177,10 +2351,15 @@ class MessenMixin:
         kopf.add(self.zustand, 3, breite=260, gruppe=rechts)     # bei Platzmangel nicht zuerst auf 190
         # Knoepfe: Trennen/Verbinden | Lauf-Einstellungen … | START (im Lauf: Abbrechen bzw. Ausrollen beenden)
         self.connect_main = QtWidgets.QPushButton("Verbinden")
+        # Lambda ein/aus: heizt die Sonde auch ohne Zange und bei stehender Rolle (ab Basis 0.4.2 ohne Zeitgrenze)
+        self.lambda_btn = QtWidgets.QPushButton(LAMBDA_KNOPF)
+        self.lambda_btn.setAccessibleName("Lambda-Heizung")
+        self.lambda_btn.setEnabled(False)
         self.lauf_btn = LaufKnopf()
         self.start_btn = QtWidgets.QPushButton(START_TEXT)
         # feste Mindestbreiten: der Text im Lauf („Abbrechen (Esc)“) aendert die Zeile nicht (kein Umbruch im Lauf)
-        for b, breite in ((self.connect_main, 90), (self.lauf_btn, 0), (self.start_btn, 130)):
+        for b, breite in ((self.connect_main, 90), (self.lambda_btn, LAMBDA_KNOPF_BREITE), (self.lauf_btn, 0),
+                          (self.start_btn, 130)):
             b.setFixedHeight(36)
             if breite:
                 b.setMinimumWidth(breite)
@@ -2218,6 +2397,15 @@ class MessenMixin:
         self.anweisung = AnweisungGross(self.plot)
         self.gas_weg = self.anweisung              # frueher GasWegHinweis (zeige/verbergen wie bisher)
         self.ergebnis_gross = ErgebnisGross(self.plot)
+        self.lambda_gross = LambdaGross(self.plot)     # Lambda ohne Motor: statt des Diagramms (_lambda_gross_takt)
+        self.lambda_gross.geschlossen.connect(self._lambda_gross_schliessen)
+        self._lam_hand_t0: Optional[float] = None  # seit wann „#LAMBDA HAND“ läuft (None = läuft nicht)
+        self._lam_gross_zu = False                 # „Diagramm zeigen“ gedrückt: bis „Lambda groß zeigen“ bzw. neu ein
+        self.lambda_zurueck = QtWidgets.QPushButton("Lambda groß zeigen", self.plot)
+        self.lambda_zurueck.setToolTip("Lambda ohne Motor läuft: wieder den Lambda-Wert groß statt des Diagramms zeigen")
+        self.lambda_zurueck.setFixedHeight(32)
+        self.lambda_zurueck.clicked.connect(self._lambda_gross_oeffnen)
+        self.lambda_zurueck.hide()
         self._ergebnis_wartet: Optional[tuple] = None   # Ergebnis nach GAS WEG (_ergebnis_gross_zeigen warten=True)
         self._ergebnis_timer = QtCore.QTimer(self)
         self._ergebnis_timer.setSingleShot(True)
@@ -2443,9 +2631,39 @@ class MessenMixin:
             p = self.lauf_popup = LaufEinstellungen(self.page_settings, self)
             p.einmessen.connect(self.on_measure_ratio)
             p.live_abgleich.connect(self.on_abgleich_live)
+            p.wasted.geschaltet.connect(self._zuendimpulse_an_zange)
             p.alle_einstellungen.connect(lambda: self.show_page(self.page_settings))
             p.geschlossen.connect(self._persist)
         self.lauf_popup.zeigen_an(self.lauf_btn)
+
+    def _zuendimpulse_an_zange(self, imp: float):
+        """Haken „Wasted Spark“ geklickt: im gewählten Setup speichern und an die Zange geben."""
+        from .db import WASTED_SPARK
+        from .einst_widgets import WastedSpark as WS
+        sid = self.setup_combo.currentData()
+        an = abs(imp - WS.AN) < 1e-6
+        if sid and self.db.set_setup_extra(sid, WASTED_SPARK, an):
+            name = self.setup_combo.currentText().replace(GEAENDERT, "")
+            self.statusBar().showMessage(f"Wasted Spark {'ein' if an else 'aus'}: im Setup „{name}“ gespeichert", 8000)
+        else:
+            self.statusBar().showMessage(f"Wasted Spark {'ein' if an else 'aus'}: kein Setup gewählt, gilt allgemein",
+                                         8000)
+        self._zange_zuendimpulse(imp)
+
+    def _zange_zuendimpulse(self, imp: float):
+        """Dieselben Zündimpulse/U an die Zange (imp_per_rev_x10): Sie rechnet damit Blitzwinkel und Plausibilität.
+        Ohne Basis oder Zange gilt der Wert nur in PyST. Läuft im Hintergrund."""
+        link = self.link
+        if link is None or not link.is_basis:
+            return
+        wert = int(round(imp * 10))
+        text = f"{imp:g}".replace(".", ",")
+
+        def fertig(res, err):
+            if err is None and link.ok(res or []):
+                self.statusBar().showMessage(self.statusBar().currentMessage().rstrip() +
+                                             f" · Zange: Zündimpulse/U = {text}", 8000)
+        self.page_hw.bg.submit("zimp", lambda: link.zange_set("imp_per_rev_x10", wert), fertig)
 
     def on_abgleich_live(self):
         """Fenster „Übersetzung live abgleichen“ (nicht modal; schon offen: nach vorn)."""
@@ -2519,6 +2737,92 @@ class MessenMixin:
         s.ratio_art.currentIndexChanged.connect(self._uebersetzung_art_geaendert)
         self._lauf_knopf_stand()
         self._start_knopf_stil()
+        s.wasted.geschaltet.connect(self._zuendimpulse_an_zange)
+        self.lambda_btn.clicked.connect(self.page_hw.lambda_hand)
+        if getattr(self, "page_oszi", None) is not None:      # derselbe Knopf im Reiter Oszi / Dauermessung
+            self.page_oszi.lambda_btn.clicked.connect(self.page_hw.lambda_hand)
+        self.page_hw.lambda_text.connect(self._lambda_knopf_stand)
+        self.page_hw.lambda_meldung.connect(self._lambda_meldung)
+        theme.bei_wechsel(self.lambda_btn, lambda _t: self._lambda_knopf_stil())
+        self._lambda_knopf_stand()
+
+    # ------------------------------------------------------------------ Lambda-Knopf
+    def _lambda_knopf_stand(self, *_a):
+        """Text, Farbe und Tooltip des Knopfs „Lambda ein/aus“ nach dem Zustand der Basis (hw_page.lam, jede Sekunde)."""
+        lam = self.page_hw.lam if (self.link is not None and self.link.is_basis) else None
+        text, tip, stufe, an = lambda_knopf(lam)
+        b = self.lambda_btn
+        if b.text() != text:
+            b.setText(text)
+        b.setToolTip(tip)
+        b.setEnabled(an)
+        if b.property("stufe") != stufe:
+            b.setProperty("stufe", stufe)
+            self._lambda_knopf_stil()
+        if getattr(self, "page_oszi", None) is not None:
+            self.page_oszi.set_lambda_knopf(text, tip, stufe, an)
+
+    def _lambda_knopf_stil(self):
+        """Farbige Fläche, solange die Sonde heizt (grün), bereit ist (gelb) oder nicht heizen kann (rot)."""
+        b = self.lambda_btn
+        stufe = b.property("stufe") or ""
+        if stufe in (theme.GUT, theme.WARNUNG, theme.FEHLER):
+            bg, fg, _sym = theme.status_farben(stufe)
+            b.setStyleSheet(f"QPushButton {{ font-weight: 700; background: {bg}; color: {fg};"
+                            f" border: 1px solid {bg}; }}")
+        else:
+            b.setStyleSheet("QPushButton { font-weight: 700; }")
+
+    def _lambda_gross_takt(self, now: Optional[float] = None):
+        """Große Lambda-Anzeige statt des Diagramms, solange „#LAMBDA HAND“ läuft und kein Lauf: aus _kacheln_takt.
+        Die Dauer zählt PyST selbst ab dem Moment, in dem die Basis Hand meldet (lam.hand_s heißt je nach Firmware
+        Rest oder Dauer). Im Lauf steht das Diagramm da, ebenso nach „Diagramm zeigen“ – dann liegt im Diagramm
+        oben rechts der Knopf „Lambda groß zeigen“ für den Weg zurück."""
+        g = getattr(self, "lambda_gross", None)
+        if g is None:
+            return
+        now = time.time() if now is None else now
+        z = self.lambda_zurueck
+        lam = self.page_hw.lam if (self.link is not None and self.link.is_basis) else None
+        if lam is None or not lam.known or not lam.hand:
+            self._lam_hand_t0 = None
+            self._lam_gross_zu = False
+            g.verbergen()
+            z.hide()
+            return
+        if self._lam_hand_t0 is None:
+            self._lam_hand_t0 = now
+        lauf = self._lauf_aktiv()
+        if self._lam_gross_zu and not lauf:        # Diagramm gewählt: Knopf für den Weg zurück
+            z.adjustSize()
+            z.move(self.plot.width() - z.width() - LAMBDA_ECKE, LAMBDA_ECKE)
+            if not z.isVisible():
+                z.show()
+                z.raise_()
+        else:
+            z.hide()
+        if self._lam_gross_zu or lauf:
+            g.verbergen()
+            return
+        neu = not g.isVisible()
+        g.zeige(*lambda_gross(lam, self._live, self.page_settings.lambda_radio.isChecked(), now - self._lam_hand_t0))
+        if neu:                                    # Anweisung und Ergebnis bleiben darüber
+            for oben in (self.ergebnis_gross, self.anweisung):
+                if oben.isVisible():
+                    oben.raise_()
+
+    def _lambda_gross_schliessen(self):
+        self._lam_gross_zu = True
+        self._lambda_gross_takt()
+
+    def _lambda_gross_oeffnen(self):
+        self._lam_gross_zu = False
+        self._lambda_gross_takt()
+
+    def _lambda_meldung(self, text: str):
+        from . import farben
+        self.band.zeige(text, farben.FEHLER, 8.0)
+        self.statusBar().showMessage(text, 8000)
 
     # ------------------------------------------------------------------ Laufzustand
     def _set_status(self, text: str, color: str):
@@ -2751,6 +3055,20 @@ class MessenMixin:
             self.statusBar().showMessage("Anderes Setup gewählt – die ungespeicherten Setup-Werte wurden verworfen.",
                                          8000)
         self._setup_combo_marke()
+        self._wasted_aus_setup(setup)
+
+    def _wasted_aus_setup(self, setup: Dict[str, Any]):
+        """Setup gewählt: gespeicherten Haken „Wasted Spark“ übernehmen (Zündung [Imp/U] 1 oder 0,5). Setups ohne den
+        Wert lassen die Einstellung, wie sie ist."""
+        from .db import WASTED_SPARK
+        from .einst_widgets import WastedSpark as WS
+        if WASTED_SPARK not in setup or not hasattr(self, "page_settings"):
+            return
+        imp = WS.AN if setup[WASTED_SPARK] else WS.AUS
+        feld = self.page_settings.fields["imp"]
+        if abs(feld.value() - imp) > 1e-6:
+            feld.setValue(imp)
+            self._zange_zuendimpulse(imp)
 
     def _setup_combo_marke(self):
         """Setup-Auswahl: „✎ geändert“ hinter dem gewaehlten Setup, solange Werte geaendert sind."""
@@ -3262,6 +3580,7 @@ class MessenMixin:
         if self.link is None and self._live:
             self._live = {}
         self._kacheln_zeigen()
+        self._lambda_gross_takt(now)
 
     def _kacheln_zeigen(self, alle: bool = False):
         if not hasattr(self, "live_kacheln"):

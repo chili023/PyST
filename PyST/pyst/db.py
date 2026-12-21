@@ -94,6 +94,12 @@ SETUP_SUMMARY_KEYS = ["hubraum", "cr", "vergaser", "hauptduese", "nadel", "clip"
                       "zzp", "vario", "rollen", "auspuff"]
 
 
+# Werte im Setup, die kein Formularfeld sind: wasted_spark (True = 1 Funke je Umdrehung, False = 0,5; Haken
+# „Wasted Spark“ in Messen › Lauf-Einstellungen). Fehlt der Wert, gilt die allgemeine Einstellung Zündung [Imp/U].
+WASTED_SPARK = "wasted_spark"
+SETUP_EXTRA = (WASTED_SPARK,)
+
+
 def all_setup_keys() -> List[str]:
     return [k for _, fields in SETUP_FIELDS for k, _, _ in fields]
 
@@ -457,6 +463,9 @@ class Database:
 
     def save_setup(self, vehicle_id: int, name: str, data: Dict[str, Any], notiz: str = "",
                    sid: Optional[int] = None) -> int:
+        if sid:                                    # die Formulare kennen SETUP_EXTRA nicht: beim Ändern behalten
+            alt = self.setup(sid) or {}
+            data = {**{k: alt[k] for k in SETUP_EXTRA if k in alt and k not in data}, **data}
         payload = json.dumps(data, ensure_ascii=False)
         if sid:
             self.con.execute("UPDATE setups SET name=?, data=?, notiz=? WHERE id=?", (name, payload, notiz, sid))
@@ -465,6 +474,17 @@ class Database:
                                    (vehicle_id, name, payload, notiz, self._now())).lastrowid
         self.con.commit()
         return sid
+
+    def set_setup_extra(self, sid: int, key: str, value: Any) -> bool:
+        """Einen Zusatzwert (SETUP_EXTRA, z. B. wasted_spark) im Setup ablegen. False = Setup gibt es nicht."""
+        r = self.con.execute("SELECT data FROM setups WHERE id=?", (sid,)).fetchone()
+        if r is None:
+            return False
+        data = json.loads(r["data"] or "{}")
+        data[key] = value
+        self.con.execute("UPDATE setups SET data=? WHERE id=?", (json.dumps(data, ensure_ascii=False), sid))
+        self.con.commit()
+        return True
 
     def copy_setup(self, sid: int, new_name: str) -> int:
         s = self.setup(sid)

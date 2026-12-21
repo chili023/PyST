@@ -2,7 +2,7 @@
 
 Open-Source-Leistungsprüfstand (Rollenprüfstand):
 
-- **PyST 1.4.4** – PC-Software in Python/Qt für **Mac, Linux (Raspberry Pi) und Windows**.
+- **PyST 1.5** – PC-Software in Python/Qt für **Mac, Linux (Raspberry Pi) und Windows**.
   Rechnet wie LabVIEW 3.2.1 (an echten Läufen geprüft: gleiche Pmax und n(Pmax)), mit Datenbank für
   Fahrzeuge/Setups/Läufe, Auswerter im Stil von MegaLogViewer, PDF/CSV-Export, Import von LabVIEW-Läufen.
 - **Neue Oberfläche (1.4.1):** Tag-, Nacht- und Auto-Thema mit geprüftem Kontrast, Statusleiste mit farbigen Feldern
@@ -17,6 +17,10 @@ Open-Source-Leistungsprüfstand (Rollenprüfstand):
 - **Neu in 1.4.3 (Fehlerbehebung):** Leistungslauf während einer laufenden Dauermessung stockte und endete nicht,
   Klima 0 °C / 500 mbar bei nicht antwortendem Sensor, Dauermessung ohne Telegramm ließ sich nicht speichern. Siehe
   [Release Notes 1.4.3](docs/RELEASE_NOTES_1.4.3.md).
+- **Neu in 1.5:** **Wasted Spark** im Setup, Knopf **Lambda ein/aus** auf Messen und in der Dauermessung mit großer
+  Lambda-Anzeige ohne Motor (Basis ab 0.4.1), Empfindlichkeit der Zange beim Einmessen der Übersetzung, eigene
+  Firmware-Datei direkt in der Zeile des Geräts flashen, **Ordner importieren** mit Fahrzeugen und Setups aus den
+  Ordnernamen. Siehe [Release Notes 1.5](docs/RELEASE_NOTES_1.5.md).
 - **Neu in 1.4.4:** Klima-Plausibilisierung (unplausibles Klima wird nicht korrigiert, deutliche Warnung bei stummem
   Klimasensor), in der Auswertung Skala links für die angeklickte Kurve und Fähnchen am Cursor. Siehe
   [Release Notes 1.4.4](docs/RELEASE_NOTES_1.4.4.md).

@@ -869,6 +869,8 @@ class BasisSimSerial(SimSerial):
         self.lam_block = False                          # Automatik wartet auf Motor-Stillstand
         self.lam_watchdog = False                       # Sperre nach Watchdog-Reset, Test setzt sie
         self.lam_swd_until = 0.0
+        self.lam_hand_t0 = 0.0                            # „#LAMBDA HAND“ läuft seit … (0 = nicht), ohne Zeitgrenze
+        self.lam_hand_alt = False                         # True = Basis vor 0.4.1 spielen (kennt HAND nicht)
         super().__init__(engine=SimEngine(rate=60.0), mega=False, diag=True, faults=None, seed=seed, **kw)
         self.line_max = 71                              # '#AUTH <64 hex>' + Reserve: CL_LINE_MAX 63 reicht dafuer nicht
         self.tick_ns = 6.25
@@ -925,6 +927,7 @@ class BasisSimSerial(SimSerial):
 
     def _lam_aus(self, grund: str):
         self.lam_st, self.lam_grund, self.lam_block = "aus", grund, True
+        self.lam_hand_t0 = 0.0
         self.lam_rep = "aus"
         self._event("LAMBDA", "aus", grund)
 
@@ -944,18 +947,20 @@ class BasisSimSerial(SimSerial):
         if now < self.lam_swd_until:
             self._lam_aus("swd")
             return
-        if motor:
-            self.lam_t_ref = now
+        hand = bool(self.lam_hand_t0)                    # „#LAMBDA HAND“: heizen ohne Motor, wie Basis 0.4.2 ohne Grenze
+        if motor or hand:
+            self.lam_t_ref = now                         # solange Hand läuft, läuft die Abschaltzeit nicht ab
         elif now - self.lam_t_ref >= self._setf("lambda_off_min") * 60.0:
             self._lam_aus("zeit")
             return
-        self.lam_st = "heizt" if motor and self._lam_u_ok() else "scharf"
+        self.lam_st = "heizt" if (motor or hand) and self._lam_u_ok() else "scharf"
         if self.lam_st != self.lam_rep:
             self.lam_rep = self.lam_st
             if self.lam_st == "heizt":
-                self._event("LAMBDA", "heizt", "motor")
+                self._event("LAMBDA", "heizt", "hand" if hand and not motor else "motor")
             else:
-                self._event("LAMBDA", "scharf", "motor_weg" if not motor else "unterspannung", self._lam_rest(now))
+                self._event("LAMBDA", "scharf", "unterspannung" if motor or hand else "motor_weg",
+                            self._lam_rest(now))
 
     def _lam_rest(self, now: float) -> int:
         return max(0, int(math.ceil(self._setf("lambda_off_min") * 60.0 - (now - self.lam_t_ref)))) if self._lam_on() else 0
@@ -967,7 +972,8 @@ class BasisSimSerial(SimSerial):
         elif self.lam_watchdog:
             grund = "gesperrt_watchdog"
         return (f"lambda_st={self.lam_st};lambda_grund={grund};lambda_rest={self._lam_rest(now)};"
-                f"lambda_motor={1 if self._lam_motor(now) else 0};lambda_uv={0 if self._lam_u_ok() else 1}")
+                f"lambda_motor={1 if self._lam_motor(now) else 0};lambda_uv={0 if self._lam_u_ok() else 1};"
+                f"lambda_hand={max(1, int(now - self.lam_hand_t0)) if self._lam_on() and self.lam_hand_t0 else 0}")
 
     def sim_t4(self):
         """T4 lang an der Zange (Marker PF_MARK_LAMBDA_*), Soll-Zustand wie zlambda.c."""
@@ -1018,16 +1024,19 @@ class BasisSimSerial(SimSerial):
             self.lam_swd_until = now + 120.0
             self._out("#OK;LAMBDA;SWD;120\r\n")
             return
-        if v not in ("", "0", "1"):
-            self._out("#ERR;LAMBDA;0, 1 oder SWD\r\n")
+        if v not in ("", "0", "1", "HAND") or (v == "HAND" and self.lam_hand_alt):
+            self._out("#ERR;LAMBDA;0, 1 oder SWD\r\n" if self.lam_hand_alt else "#ERR;LAMBDA;0, 1, HAND oder SWD\r\n")
             return
-        if v == "1" and self._lam_sperre(now, True):
+        if v in ("1", "HAND") and self._lam_sperre(now, True):
             self._out("#ERR;LAMBDA;swd\r\n")
             return
-        if v == "1":
+        if v in ("1", "HAND"):
             self.lam_watchdog = False
             if not self._lam_on():
                 self._lam_scharf("pc", now)
+            if v == "HAND" and not self.lam_hand_t0:            # läuft Hand schon, bleibt der Beginn
+                self.lam_hand_t0 = now
+                self._lam_step(now)
         elif v == "0":
             self.lam_block = True
             if self._lam_on():
@@ -1159,7 +1168,9 @@ class BasisSimSerial(SimSerial):
                 f"rssi={self.z_rssi:.0f};funken={int(self.z_sparks)};log={self.z_log_head + int(self.z_sparks)}/"
                 f"{self.z_log_head + 400000};blitz={z['blitz_mode']};phi={int(z['blitz_phi_x10']) / 10:.1f};"
                 f"fw=0.3.0 SIM;sync_us={120 + self.brng.randint(0, 150) if self.z_conn else -1};"
-                f"verbunden={1 if self.z_conn else 0}\r\n")
+                f"verbunden={1 if self.z_conn else 0}"
+                # ab Basis 0.4.1: Empfindlichkeit (RV1), mittlere Funken-Spitze, AGC, Drehzahl der Zange
+                f";empf_mv=219;spitze_mv={self.z_peak:.0f};agc=0;zrpm=0\r\n")
 
     def _diag_command(self, line: str):
         from .basis import PLUG_TYPES, ZANGE_KEYS

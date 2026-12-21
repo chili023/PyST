@@ -215,3 +215,45 @@ def neben(text: str, wrap: bool = True) -> QtWidgets.QLabel:
     l.setWordWrap(wrap)
     theme.rolle(l, "neben")
     return l
+
+
+class WastedSpark(QtWidgets.QCheckBox):
+    """Haken „Wasted Spark“ zum Feld Zündung [Imp/U] (feld = dessen Drehfeld): an = 1 Funke je Kurbelwellenumdrehung
+    (Wasted Spark, Zweitakt), aus = 0,5 (Viertakt mit einem Funken je Arbeitsspiel). Steht im Feld etwas anderes,
+    zeigt der Haken „halb“ und nennt den Wert. geschaltet(Imp/U) kommt nur beim Klick, nicht beim Spiegeln."""
+    TEXT = "Wasted Spark (Funke bei jeder Umdrehung)"
+    AN, AUS = 1.0, 0.5
+    geschaltet = QtCore.Signal(float)
+
+    def __init__(self, feld: QtWidgets.QDoubleSpinBox, parent: Optional[QtWidgets.QWidget] = None):
+        super().__init__(self.TEXT, parent)
+        self.feld = feld
+        self.setToolTip("Zählt die Zündung bei jeder Kurbelwellenumdrehung einen Funken (Wasted Spark, auch Zweitakt)? "
+                        "Dann Haken setzen: Zündung = 1 Imp/U.\nOhne Haken: 0,5 Imp/U, also Viertakt mit einem Funken je "
+                        "Arbeitsspiel (alle zwei Umdrehungen).\nStimmt der Haken nicht, zeigt die Zündung die halbe oder "
+                        "die doppelte Drehzahl. Andere Werte unter Einstellungen › Rolle/Lauf, Zündung [Imp/U].\n"
+                        "Der Haken wird im gewählten Setup gespeichert und mit ihm wieder gesetzt.")
+        self.clicked.connect(self._geklickt)
+        feld.valueChanged.connect(self._zeigen)
+        self._zeigen()
+
+    @classmethod
+    def zustand(cls, imp: float) -> QtCore.Qt.CheckState:
+        if abs(imp - cls.AN) < 1e-6:
+            return QtCore.Qt.Checked
+        return QtCore.Qt.Unchecked if abs(imp - cls.AUS) < 1e-6 else QtCore.Qt.PartiallyChecked
+
+    def _geklickt(self, an: bool):
+        wert = self.AN if an else self.AUS
+        self.feld.setValue(wert)
+        self._zeigen()
+        self.geschaltet.emit(wert)
+
+    def _zeigen(self, *_a):
+        v = self.feld.value()
+        st = self.zustand(v)
+        self.blockSignals(True)
+        self.setCheckState(st)
+        self.blockSignals(False)
+        self.setText(self.TEXT if st != QtCore.Qt.PartiallyChecked else
+                     f"Wasted Spark – eingestellt sind {v:g} Imp/U".replace(".", ","))

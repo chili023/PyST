@@ -69,10 +69,10 @@ Der **Expertenmodus** zeigt alle Bausteine einzeln:
 | **Arduino Mega** | USB · avrdude (Arduino-Bootloader) | `.hex` | – |
 | **STM32 (F446)** | Laufwerk, st-flash, DFU | `.bin` | ST-Link oder DFU |
 
-Je Zeile: Port (nur für Mega und F446, die anderen sucht PyST selbst), Weg, Format, Version im Gerät („auf dem
-Gerät“), verfügbare Version, Zustand, Knopf **Aktualisieren** bzw. **Flashen** (nur, wenn es geht), **Datei wählen …**,
-ggf. **Erstflash …** (der Weg steht im Tooltip) und ein Haken **erzwingen** (auch gleiche oder ältere Version bzw.
-Datei mit ungeprüfter Signatur flashen). Nicht angeschlossene Geräte sind nur abgeblendet; Erstflash und eigene Datei
+Je Zeile: Port (nur für Mega und F446, die anderen sucht PyST selbst), Weg, Version im Gerät („auf dem Gerät“),
+„wird geflasht“, Zustand, **Datei wählen …**, Knopf **Aktualisieren** bzw. **Flashen** (nur, wenn es geht), ggf.
+**Erstflash …** (der Weg steht im Tooltip) und ein Haken **erzwingen** (auch gleiche oder ältere Version bzw. Datei
+mit ungeprüfter Signatur flashen). Nicht angeschlossene Geräte sind nur abgeblendet; Erstflash und eigene Datei
 gehen trotzdem.
 
 ### Update-Quelle (Branch)
@@ -92,20 +92,32 @@ Aus welchem Branch von GitHub chili023/PyST PyST nach Neuem sucht:
 - PyST selbst installiert sich auch dann nicht von allein. Die Kachel nennt den Befehl:
   `git fetch && git checkout <Branch> && git pull`.
 
-### Eigene Datei (statt Firmware-Repo)
+### Eigene Datei flashen
 
-**Gerät** wählen, Datei wählen. Erlaubt: `.pystfw` (Basis, Basis-ESP, Zange), `.hex` (Mega), `.bin` (F446, Lambda).
-Die Signatur wird geprüft. Ohne geprüfte Signatur nur mit **Version erzwingen / Downgrade erlauben**.
+Alles in der Zeile des Geräts:
+
+1. **Datei wählen …** und die Datei nehmen. Erlaubt: `.pystfw` (Basis, Basis-ESP, Zange), `.hex` (Mega), `.bin`
+   (F446, Lambda). Unter „wird geflasht“ steht jetzt „x.y.z · eigene Datei“, der Zustand sagt, ob sie neuer ist.
+2. **Datei flashen** in derselben Zeile. PyST fragt nach und flasht genau diese Datei.
+3. **✕** nimmt die eigene Datei zurück; die Zeile nimmt dann wieder die Firmware aus dem Firmware-Repo.
+
+Die Signatur wird immer geprüft. Eine gleiche oder ältere Version und Dateien mit ungeprüfter Signatur gehen nur mit
+dem Haken **erzwingen** der Zeile. Die gewählte Datei gilt, bis man sie mit **✕** zurücknimmt oder PyST beendet.
 
 ### Erstflash (leere oder verkonfigurierte Platine)
 
-| Gerät | Weg | Knopf |
-|---|---|---|
-| Basis STM32 | ST-Link (SWD), Gesamtdatei | **Starten …** |
-| Basis-ESP | ESP-Brücke über die Basis (esptool) | **Starten …** |
-| Zange | esptool über USB-C | **Starten …** |
-| Arduino Mega | avrdude, Arduino-Bootloader, 115200 Bd | **Starten …** |
-| STM32 (F446) | ST-Link (st-flash) oder USB-DFU (BOOT0) | **Starten …** |
+**Erstflash …** in der Zeile fragt nach der Datei bzw. dem Build-Ordner (der zuletzt benutzte ist vorgeschlagen) und
+dann, ob geflasht werden soll.
+
+| Zeile | Weg |
+|---|---|
+| Basis STM32 | ST-Link (SWD), Gesamtdatei |
+| Basis-ESP | ESP-Brücke über die Basis (esptool) |
+| Zange | esptool über USB-C |
+| STM32 (F446) | ST-Link (st-flash) oder USB-DFU (BOOT0) |
+
+Der Arduino Mega hat keinen eigenen Erstflash: **Flashen** in seiner Zeile geht über avrdude (Arduino-Bootloader,
+115200 Bd).
 
 **Inbetriebnahme einer neuen Basis:** 1. STM32 per ST-Link → 2. Basis-ESP per Brücke → 3. Updates per USB →
 4. Lambda über die Basis → 5. Zange einmal per esptool.
@@ -160,4 +172,3 @@ Kachel **PyST (Software)** zeigt installierte und verfügbare Version (siehe obe
 
 - Basis und Zange haben einen eigenen Bootloader. `.pystfw` ist das Update-Format dafür.
 - Der F042 meldet nur sein Protokoll, keine Version. Geprüft wird nach dem Update.
-- Der Expertenmodus enthält den früheren Inhalt dieses Unterreiters (eine Zeile je Ziel) unter „Eigene Datei“.

@@ -131,6 +131,14 @@ bestätigt*), siehe [Übersetzung](Übersetzung.md#mit-den-zangentasten).
 
 ## Lambda-Heizung
 
+**Lambda ohne Motor** (Leerlauf, ohne Zange, Rolle steht): Knopf **Lambda ein** in der Kopfzeile von Messen. Die
+Sonde heizt, bis **Lambda aus** gedrückt wird (Basis ab 0.4.2; Basis 0.4.1 nur 2 min). Statt des Diagramms steht
+solange der Lambda-Wert groß da; zu jeder vollen Minute blinkt die Anzeige 3 s gelb als Erinnerung, dass die Sonde
+heizt. **Diagramm zeigen** (oben rechts in der Anzeige) holt das Diagramm zurück, **Lambda groß zeigen** an
+derselben Stelle die große Anzeige; im Lauf steht immer das Diagramm da. Im Reiter **Oszi / Dauermessung** gibt es
+denselben Knopf, daneben Lambda als Zahl und im Linienschreiber den Kanal „Lambda“. Fällt der PC aus, heizt die Sonde weiter, bis die
+Basis stromlos ist.
+
 Unter **Einstellungen › Lambda**: **Lambda ein** / **Lambda aus**. Die Basis heizt die Sonde nur über der 12-V-Grenze
 und schaltet sie ohne Motor nach einer einstellbaren Zeit aus. Die Statusleiste zeigt „Lambda heizt“, „Lambda bereit ·
 aus in m:ss“, „Lambda aus“ oder „Lambda: 12 V zu niedrig“. Details: [Einstellungen](Einstellungen.md#lambda).

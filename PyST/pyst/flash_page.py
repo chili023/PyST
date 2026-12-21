@@ -11,9 +11,11 @@ manifest.json) oder aus einer eigenen Datei. Prüfungen und Befehlszeilen in fla
   großen Knopf. Nicht angeschlossene Karten sind über das Thema ausgegraut (Token dim/win), zeigen nur die verfügbare
   Version, ihr Knopf ist aus und sagt im Tooltip, was zu tun ist. Das Basis-Update nimmt den Basis-ESP mit. Darunter
   der Ablauf mit Fortschritt.
-- Expertenmodus (Schalter, gemerkt in "firmware_experte"): Tabelle aller Bausteine (dazu Basis-ESP und Lambda F042),
-  Port, eigene Datei mit „erzwingen“, Erstflash-Wege (ST-Link, ESP-Brücke, esptool, avrdude, ST-Link/DFU), Zange per
-  USB und das Protokoll – der frühere Inhalt dieses Unterreiters (FlashRow je Ziel) steckt unter „Eigene Datei“.
+- Expertenmodus (Schalter, gemerkt in "firmware_experte"): Tabelle aller Bausteine (dazu Basis-ESP und Lambda F042).
+  Alles zu einem Gerät steht in seiner Zeile: Port, Version auf dem Gerät, was geflasht wird (Firmware aus dem Repo
+  oder die mit „Datei wählen …“ gewählte eigene Datei, FlashPage.eigene), der eine Knopf dafür (zeile_los), Erstflash
+  (ST-Link, ESP-Brücke, esptool, ST-Link/DFU) und „erzwingen“. Darunter Zange per USB und das Protokoll. FlashRow
+  je Ziel hält nur noch Pfad und gelesenes Abbild und ist nicht sichtbar (bis 1.4.4 Kasten „Eigene Datei“).
   Nicht angeschlossene Zeilen sind nur abgeblendet und bleiben bedienbar (Erstflash leerer Platinen).
 """
 import os
@@ -114,11 +116,6 @@ ZEILEN = (
     ("mega", "Arduino Mega", flash.MEGA, None, "", "USB · avrdude", ".hex"),
     ("f446", "STM32 (F446)", flash.F446, flash.F446_STLINK, "Erstflash ST-Link …", "Laufwerk, st-flash, DFU", ".bin"),
 )
-ERSTFLASH = (("Basis STM32", "ST-Link (SWD), Gesamtdatei", flash.BASIS_STLINK),
-             ("Basis-ESP", "ESP-Brücke über die Basis (esptool)", flash.BASIS_ESP_BRIDGE),
-             ("Zange", "esptool über USB-C", flash.ZANGE_ESPTOOL),
-             ("Arduino Mega", "avrdude, Arduino-Bootloader, 115200 Bd", flash.MEGA),
-             ("STM32 (F446)", "ST-Link (st-flash) oder USB-DFU (BOOT0)", flash.F446_STLINK))
 WEG_LANG = {"mega": "USB · avrdude, Arduino-Bootloader, 115200 Bd",
             "f446": "USB-Laufwerk NODE_F446RE, st-flash (ST-Link) oder USB-DFU (BOOT0)"}
 INBETRIEBNAHME = ("Inbetriebnahme neue Basis: 1. STM32 per ST-Link → 2. Basis-ESP per Brücke → 3. Updates per USB → "
@@ -126,7 +123,8 @@ INBETRIEBNAHME = ("Inbetriebnahme neue Basis: 1. STM32 per ST-Link → 2. Basis-
 
 
 class FlashRow(QtWidgets.QGroupBox):
-    """Ein Flash-Ziel: Ordner, Stand der Firmware, Hinweis, Knopf (Expertenmodus › Eigene Datei)."""
+    """Ein Flash-Ziel: Pfad (Datei bzw. Build-Ordner), gelesenes Abbild, Stand der Firmware. Nicht sichtbar – bedient
+    wird in der Tabelle des Expertenmodus (GeraeteZeile); die Seite liest und setzt hier nur den Pfad."""
     start = QtCore.Signal(str)
     load = QtCore.Signal(str)
 
@@ -180,6 +178,7 @@ class FlashRow(QtWidgets.QGroupBox):
         if d:
             self.path.setText(d)
             self._edited()
+        return bool(d)
 
     def _edited(self):
         self.changed(self.target.key, self.path.text().strip())
@@ -387,30 +386,37 @@ class GeraeteZeile:
                              if key in ("mega", "f446") else "wird beim Flashen selbst gesucht")
         weg_l = QtWidgets.QLabel(weg)
         weg_l.setToolTip(WEG_LANG.get(key, weg))
-        fmt_l = ew.neben(fmt, False)
         self.geraet = QtWidgets.QLabel("–")
-        self.verfuegbar = QtWidgets.QLabel("–")
+        self.verfuegbar = QtWidgets.QLabel("–")      # was der Knopf der Zeile flasht: Repo-Version oder eigene Datei
         for l in (self.geraet, self.verfuegbar):
             l.setStyleSheet("font-weight: 700;")
         # abblenden: Rolle der Texte -> „dim“ (Stylesheet der Anwendung), sonst die eigene Rolle
-        self._texte = ((n, ""), (weg_l, ""), (fmt_l, "neben"), (self.geraet, ""), (self.verfuegbar, ""))
+        self._texte = ((n, ""), (weg_l, ""), (self.geraet, ""), (self.verfuegbar, ""))
         self.zustand = ew.Chip("–", ew.NEUTRAL, 12)
-        self.b_los = QtWidgets.QPushButton("Flashen" if key in ("mega", "f446") else "Aktualisieren")
+        self.knopf_text = "Flashen" if key in ("mega", "f446") else "Aktualisieren"
+        self.b_los = QtWidgets.QPushButton(self.knopf_text)
         self.b_datei = QtWidgets.QPushButton("Datei wählen …")
+        self.b_datei.setToolTip(f"Eigene Datei ({fmt}) statt der Firmware aus dem Firmware-Repo flashen")
+        self.b_online = QtWidgets.QToolButton()
+        self.b_online.setText("✕")
+        self.b_online.setToolTip("Eigene Datei verwerfen: wieder die Firmware aus dem Firmware-Repo nehmen")
+        self.b_online.hide()
         self.erzwingen = QtWidgets.QCheckBox()
         self.erzwingen.setToolTip("Auch gleiche oder ältere Version bzw. Datei mit ungeprüfter Signatur flashen")
         self.erzwingen.toggled.connect(lambda _on: page._anzeigen())
-        for c, w in enumerate((n, self.port, weg_l, fmt_l, self.geraet, self.verfuegbar, self.zustand, self.b_los,
-                               self.b_datei)):
+        for c, w in enumerate((n, self.port, weg_l, self.geraet, self.verfuegbar, self.zustand, self.b_datei,
+                               self.b_online, self.b_los)):
             grid.addWidget(w, r, c)
         if erst:
             self.b_erst = QtWidgets.QPushButton("Erstflash …")      # Weg im Tooltip, die Tabelle bleibt schmal
-            self.b_erst.setToolTip(erst_text.replace(" …", "") + " (leere oder verkonfigurierte Platine)")
+            self.b_erst.setToolTip(erst_text.replace(" …", "") + " (leere oder verkonfigurierte Platine): fragt nach "
+                                   "der Datei bzw. dem Build-Ordner und dann, ob geflasht werden soll")
             self.b_erst.clicked.connect(lambda: page.erstflash(erst))
             grid.addWidget(self.b_erst, r, 9)
         grid.addWidget(self.erzwingen, r, 10, QtCore.Qt.AlignCenter)
-        self.b_los.clicked.connect(lambda: page.aktualisieren([ziel], frage=True, erzwingen=self.erzwingen.isChecked()))
+        self.b_los.clicked.connect(lambda: page.zeile_los(key))
         self.b_datei.clicked.connect(lambda: page.datei_waehlen(ziel))
+        self.b_online.clicked.connect(lambda: page.datei_verwerfen(ziel))
 
     def set_angeschlossen(self, an: bool):
         """Nicht angeschlossen: Texte abblenden, Knöpfe bleiben bedienbar (Erstflash, eigene Datei)."""
@@ -466,6 +472,9 @@ class FlashPage(QtWidgets.QScrollArea):
         self.erkannt: Dict[str, str] = {}        # Karte/Zeile -> „USB“, „Funk (Zange 1)“ …, leer = nicht da
         self.ports: Dict[str, List[str]] = {}
         self.queue: List[str] = []               # Ziele, die noch drankommen (Basis: STM, dann ESP)
+        # Expertenmodus: von Hand gewählte Datei je Update-Ziel -> (Pfad, Version, Beschreibung). Gilt bis „✕“ bzw.
+        # bis zum Programmende; solange flasht der Knopf der Zeile diese Datei statt der Firmware aus dem Repo.
+        self.eigene: Dict[str, tuple] = {}
         self._ablauf_erzwingen = False
         zw = settings.get("update_zweig") or {}
         self.sw_zweig = zw.get("software") if update.zweig_ok(zw.get("software", "")) else update.SOFTWARE_ZWEIG
@@ -573,7 +582,7 @@ class FlashPage(QtWidgets.QScrollArea):
         g = QtWidgets.QGroupBox("Geräte (Expertenmodus: alle Bausteine einzeln)")
         grid = QtWidgets.QGridLayout(g)
         grid.setHorizontalSpacing(8)
-        for c, text in enumerate(("Gerät", "Port", "Weg", "Datei", "auf dem Gerät", "verfügbar", "Zustand", "", "", "",
+        for c, text in enumerate(("Gerät", "Port", "Weg", "auf dem Gerät", "wird geflasht", "Zustand", "", "", "", "",
                                   "erzwingen")):
             if text:
                 h = QtWidgets.QLabel(text)
@@ -584,23 +593,18 @@ class FlashPage(QtWidgets.QScrollArea):
         for r, z in enumerate(ZEILEN, 1):
             self.zeilen[z[0]] = GeraeteZeile(self, grid, r, *z)
         grid.setColumnStretch(2, 1)
+        hinweis = ew.neben("„Aktualisieren“ bzw. „Flashen“ nimmt die Firmware aus dem Firmware-Repo. Mit „Datei wählen …“ "
+                           "flasht die Zeile stattdessen eine eigene Datei (.pystfw: Basis, Basis-ESP, Zange · .hex: Mega "
+                           "· .bin: F446, Lambda), „✕“ nimmt sie wieder zurück. Die Signatur wird immer geprüft; gleiche "
+                           "oder ältere Version und Dateien mit ungeprüfter Signatur gehen nur mit Haken „erzwingen“.")
+        grid.addWidget(hinweis, len(ZEILEN) + 1, 0, 1, 11)
         lay.addWidget(g)
         self.experte_ablauf = QtWidgets.QVBoxLayout()
         lay.addLayout(self.experte_ablauf)
         # ---- Update-Quelle: Branch fuer Software und Firmware
         lay.addWidget(self._build_zweige())
-        # ---- Eigene Datei (die Flash-Ziele von früher, je eines sichtbar) | Erstflash
-        mitte = QtWidgets.QHBoxLayout()
-        g = QtWidgets.QGroupBox("Eigene Datei (statt Firmware-Repo)")
-        el = QtWidgets.QVBoxLayout(g)
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(QtWidgets.QLabel("Gerät"))
-        self.ziel_wahl = QtWidgets.QComboBox()
-        for key, t in flash.TARGETS.items():
-            self.ziel_wahl.addItem(t.name, key)
-        row.addWidget(self.ziel_wahl, 1)
-        el.addLayout(row)
-        self.ziel_stapel = QtWidgets.QStackedWidget()
+        # ---- je Flash-Ziel der Pfad (Datei bzw. Build-Ordner) samt gelesenem Abbild; nicht sichtbar, bedient wird
+        #      alles in der Tabelle (Datei wählen, Flashen, Erstflash)
         folders: Dict[str, str] = settings.setdefault("flash_ordner", {})
         for key, esptool in ((flash.ZANGE, flash.ZANGE_ESPTOOL), (flash.BASIS_ESP, flash.BASIS_ESP_BRIDGE)):
             old = folders.get(key, "")
@@ -611,30 +615,8 @@ class FlashPage(QtWidgets.QScrollArea):
             row_w = FlashRow(t, folders.get(key, ""), self._folder_changed)
             row_w.start.connect(self.start)
             row_w.load.connect(self._download)
-            self.ziel_stapel.addWidget(row_w)
+            row_w.hide()
             self.rows[key] = row_w
-        self.ziel_wahl.currentIndexChanged.connect(self.ziel_stapel.setCurrentIndex)
-        el.addWidget(self.ziel_stapel)
-        self.erzwingen = QtWidgets.QCheckBox("Version erzwingen / Downgrade erlauben")
-        self.erzwingen.setToolTip("Gleiche oder ältere Version flashen; Dateien mit unbekanntem Schlüssel nur so")
-        el.addWidget(self.erzwingen)
-        el.addWidget(ew.neben("Erlaubt: .pystfw (Basis, Basis-ESP, Zange) · .hex (Mega) · .bin (F446, Lambda). Die "
-                              "Signatur wird geprüft; ohne geprüfte Signatur nur mit Haken „erzwingen“."))
-        mitte.addWidget(g, 3)
-        g = QtWidgets.QGroupBox("Erstflash (leere oder verkonfigurierte Platine)")
-        gl = QtWidgets.QGridLayout(g)
-        for r, (name, weg, ziel) in enumerate(ERSTFLASH):
-            n = QtWidgets.QLabel(name)
-            n.setStyleSheet("font-weight: 700;")
-            b = QtWidgets.QPushButton("Starten …")
-            b.clicked.connect(lambda _c=False, z=ziel: self.erstflash(z))
-            gl.addWidget(n, r, 0)
-            gl.addWidget(QtWidgets.QLabel(weg), r, 1)
-            gl.addWidget(b, r, 2)
-        gl.setColumnStretch(1, 1)
-        gl.setRowStretch(len(ERSTFLASH), 1)
-        mitte.addWidget(g, 2)
-        lay.addLayout(mitte)
         # ---- Zange per USB
         g = QtWidgets.QGroupBox("Zange – Update per USB")
         zl = QtWidgets.QVBoxLayout(g)
@@ -647,8 +629,7 @@ class FlashPage(QtWidgets.QScrollArea):
         theme.rolle(self.zange_datei, "neben")
         b = QtWidgets.QPushButton("Aktualisieren")
         theme.rolle(b, "primaer")
-        b.clicked.connect(lambda: self.aktualisieren([flash.ZANGE], frage=True,
-                                                     erzwingen=self.zeilen["zange"].erzwingen.isChecked()))
+        b.clicked.connect(lambda: self.zeile_los("zange"))       # wie der Knopf der Zeile Zange
         self.b_zange_usb = b
         row.addWidget(self.zange_datei, 1)
         row.addWidget(b)
@@ -1058,9 +1039,33 @@ class FlashPage(QtWidgets.QScrollArea):
                         port_text.get(key, ""))
             ist, neu = self._ist(z.ziel), self._verfuegbar(z.ziel)
             z.geraet.setText(ist or ("Prot. 0xA0" if key == "lambda" and er["basis"] else "–"))
-            z.verfuegbar.setText(neu or "–")
             da = bool(er.get({"basis_stm": "basis", "basis_esp": "basis", "lambda": "basis"}.get(key, key)))
             z.set_angeschlossen(da)
+            eigen = self.eigene.get(z.ziel)
+            z.b_online.setVisible(eigen is not None)
+            z.b_los.setText("Datei flashen" if eigen else z.knopf_text)
+            if eigen:
+                pfad, version, text = eigen
+                z.verfuegbar.setText(f"{version or '?'} · eigene Datei")
+                z.verfuegbar.setToolTip(f"{pfad}\n{text}")
+                neuer = not (ist and version) or update.is_newer(version, ist)
+                if not da:
+                    z.zustand.set_zustand(ew.NEUTRAL, "nicht angeschlossen")
+                elif not (ist and version):
+                    z.zustand.set_zustand(ew.NEUTRAL, "Datei gewählt")
+                elif neuer:
+                    z.zustand.set_zustand(theme.WARNUNG, "Datei ist neuer")
+                else:
+                    z.zustand.set_zustand(ew.NEUTRAL, "Datei gleich oder älter")
+                z.b_los.setVisible(True)
+                z.b_los.setEnabled(not self.busy)
+                z.b_los.setToolTip("" if neuer or z.erzwingen.isChecked() else
+                                   "Die Datei ist nicht neuer als das Gerät: nur mit Haken „erzwingen“")
+                ew.setze_primaer(z.b_los, neuer)
+                continue
+            z.verfuegbar.setText(neu or "–")
+            z.verfuegbar.setToolTip("aus dem Firmware-Repo" if neu else "")
+            z.b_los.setToolTip("")
             zu = self._zustand(z.ziel, da)
             if key == "lambda":
                 z.zustand.set_zustand(ew.NEUTRAL, "Version nicht lesbar" if da else "nicht angeschlossen")
@@ -1079,8 +1084,8 @@ class FlashPage(QtWidgets.QScrollArea):
         offen = self.updates_offen()
         self.b_alle.setText(f"Alle verfügbaren Updates ({len(offen)}) …")
         self.b_alle.setEnabled(bool(offen) and not self.busy)
-        zp = self.rows[flash.ZANGE].path.text().strip()
-        self.zange_datei.setText(f"bereit · Datei {os.path.basename(zp)} (eigene)" if zp else
+        ze = self.eigene.get(flash.ZANGE)
+        self.zange_datei.setText(f"bereit · eigene Datei {os.path.basename(ze[0])} ({ze[1] or '?'})" if ze else
                                  f"bereit · Firmware-Repo {self._verfuegbar(flash.ZANGE) or '–'}")
 
     # ------------------------------------------------------------------ Bedienung
@@ -1095,19 +1100,65 @@ class FlashPage(QtWidgets.QScrollArea):
     def alle(self):
         self.aktualisieren(self.updates_offen(), frage=True)
 
-    def datei_waehlen(self, ziel: str):
-        """Zeile „Datei wählen …“: Ziel unter Eigene Datei zeigen und die Datei wählen lassen."""
-        self.ziel_wahl.setCurrentIndex(self.ziel_wahl.findData(ziel))
-        self.rows[ziel].pick()
+    def datei_waehlen(self, ziel: str, pfad: str = "") -> bool:
+        """Zeile „Datei wählen …“: eigene Datei für das Ziel wählen und prüfen (pfad gesetzt: ohne Dialog). Danach
+        flasht der Knopf der Zeile diese Datei statt der Firmware aus dem Repo. False: nichts gewählt bzw. unlesbar."""
+        t = flash.TARGETS[ziel]
+        if not pfad:
+            alt = self.eigene.get(ziel, ("",))[0] or self.rows[ziel].path.text().strip()
+            pfad = QtWidgets.QFileDialog.getOpenFileName(self, f"Firmware {t.name}", alt,
+                                                         MUSTER.get(ziel, "Firmware (*)"))[0]
+            if not pfad:
+                return False
+        try:
+            image = flash.load_image(ziel, pfad)
+        except (FlashError, OSError, ValueError) as exc:
+            self._status(f"{t.name}: {os.path.basename(pfad)} nicht verwendbar – {exc}", farben.FEHLER)
+            return False
+        version = flash.image_version(image)
+        text = image.summary() + (f"\n{image.warning}" if image.warning else "")
+        self.eigene[ziel] = (pfad, version, text)
+        ist = self._ist(ziel)
+        knopf = "„Datei flashen“ in der Zeile"
+        if image.warning:
+            wie = f"Signatur ungeprüft, {knopf} nur mit Haken „erzwingen“"
+        elif ist and version and not update.is_newer(version, ist):
+            wie = f"nicht neuer als das Gerät ({ist}), {knopf} nur mit Haken „erzwingen“"
+        else:
+            wie = knopf
+        self._status(f"{t.name}: eigene Datei {os.path.basename(pfad)} gewählt (Version {version or '?'}) – {wie}.",
+                     farben.WARNUNG if image.warning else farben.GUT)
+        self._anzeigen()
+        return True
+
+    def datei_verwerfen(self, ziel: str):
+        """„✕“ der Zeile: eigene Datei vergessen, die Zeile nimmt wieder die Firmware aus dem Repo."""
+        if self.eigene.pop(ziel, None) is not None:
+            self._status(f"{flash.TARGETS[ziel].name}: wieder die Firmware aus dem Firmware-Repo.", farben.GUT)
+            self._anzeigen()
+
+    def zeile_los(self, key: str):
+        """Knopf einer Zeile im Expertenmodus: die eigene Datei flashen, wenn eine gewählt ist, sonst die Firmware
+        aus dem Repo laden und flashen. „erzwingen“ gilt in beiden Fällen aus der Zeile."""
+        z = self.zeilen[key]
+        erzwingen = z.erzwingen.isChecked()
+        eigen = self.eigene.get(z.ziel)
+        if eigen is None:
+            self.aktualisieren([z.ziel], frage=True, erzwingen=erzwingen)
+            return
+        if self.busy:
+            return
+        row = self.rows[z.ziel]
+        row.path.setText(eigen[0])
+        row._edited()
+        self.queue = []
+        self.start(z.ziel, frage=True, erzwingen=erzwingen)
 
     def erstflash(self, ziel: str):
-        """Erstflash-Weg: ohne gewählte Datei bzw. Build-Ordner erst wählen lassen, dann starten (mit Rückfrage)."""
-        self.ziel_wahl.setCurrentIndex(self.ziel_wahl.findData(ziel))
-        row = self.rows[ziel]
-        if not row.path.text().strip():
-            row.pick()
-            if not row.path.text().strip():
-                return
+        """Erstflash-Weg: Datei bzw. Build-Ordner wählen lassen (der zuletzt benutzte ist vorgeschlagen), dann
+        starten (mit Rückfrage). Abbruch im Dialog bricht ab."""
+        if self.busy or not self.rows[ziel].pick():
+            return
         self.start(ziel)
 
     def aktualisieren(self, ziele: List[str], frage: bool = True, erzwingen: bool = False):
@@ -1121,7 +1172,7 @@ class FlashPage(QtWidgets.QScrollArea):
         fehlt = [z for z in ziele if z not in self.remote]
         if fehlt:
             self._status("Keine Firmware im Repo für: " + ", ".join(flash.TARGETS[z].name for z in fehlt) +
-                         " – „Jetzt nach Updates suchen“ oder Expertenmodus › Eigene Datei.", farben.WARNUNG)
+                         " – „Jetzt nach Updates suchen“ oder im Expertenmodus „Datei wählen …“.", farben.WARNUNG)
             return
         if frage:
             text = "\n".join(f"{flash.TARGETS[z].name}: {self._ist(z) or '?'} → {self.remote[z].version}" for z in ziele)
@@ -1233,10 +1284,11 @@ class FlashPage(QtWidgets.QScrollArea):
             return
         if erzwingen is None:
             zeile = next((z for z in self.zeilen.values() if key in (z.ziel, z.erst)), None)
-            erzwingen = self.erzwingen.isChecked() or bool(zeile and zeile.erzwingen.isChecked())
+            erzwingen = bool(zeile and zeile.erzwingen.isChecked())
         grund = self._erzwingen_noetig(key, image)
         if grund and not erzwingen:
-            self._status(f"{t.name}: {grund}. Nur mit Haken „erzwingen“ (Expertenmodus).", farben.WARNUNG)
+            self._status(f"{t.name}: {grund}. Nur mit Haken „erzwingen“ in der Zeile des Geräts (Expertenmodus).",
+                         farben.WARNUNG)
             self.queue = []
             return
         warning = f"{image.warning}\n\n" if image.warning else ""

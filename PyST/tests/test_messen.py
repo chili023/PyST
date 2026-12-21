@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 from pyst import messen_page as mp, mittelwert, theme  # noqa: E402
 from pyst.plots import DynoPlot  # noqa: E402
@@ -690,6 +690,288 @@ class Messen(unittest.TestCase):
         # Unterzeile passt in den Knopf
         fm = w.lauf_btn._fm(11)
         self.assertLessEqual(fm.horizontalAdvance(w.lauf_btn.stand()), w.lauf_btn.width())
+
+    def test_uebersetzung_aufbau_und_wasted_spark(self):
+        """Lauf-Einstellungen: oben Manuell (Wert oder von Hand abgleichen), darunter Automatik (Funkenmessung,
+        einmessen, Wasted Spark). Der Haken spiegelt Zündung [Imp/U] an beiden Orten."""
+        w = self.w
+        s = w.page_settings
+        w._lauf_popup_zeigen()
+        p = w.lauf_popup
+        pump(0.05)
+        y = lambda wdg: wdg.mapTo(p, QtCore.QPoint(0, 0)).y()
+        self.assertEqual(p.art["hand"].text(), "Manuell")
+        self.assertTrue(p.art["funken"].text().startswith("Automatik"))
+        self.assertLess(y(p.wasted), y(p.art["hand"]))                          # Wasted Spark ganz oben
+        self.assertEqual(p.layout().indexOf(p.wasted), 1)                       # direkt unter der Überschrift
+        self.assertLess(y(p.art["hand"]), y(p.spins["ratio"]))
+        self.assertEqual(y(p.spins["ratio"]) // 20, y(p.b_abgleich) // 20)      # Wert und „von Hand“ in einer Zeile
+        self.assertIn("Hand", p.b_abgleich.text())
+        self.assertLess(y(p.b_abgleich), y(p.art["funken"]))
+        self.assertLess(y(p.art["funken"]), y(p.b_einmessen))
+        # Haken <-> Imp/U
+        s.fields["imp"].setValue(1.0)
+        self.assertEqual(p.wasted.checkState(), QtCore.Qt.Checked)
+        self.assertEqual(s.wasted.checkState(), QtCore.Qt.Checked)
+        p.wasted.click()
+        self.assertAlmostEqual(s.fields["imp"].value(), 0.5)
+        self.assertAlmostEqual(s.params().imp, 0.5)
+        self.assertEqual(s.wasted.checkState(), QtCore.Qt.Unchecked)
+        s.wasted.click()
+        self.assertAlmostEqual(s.fields["imp"].value(), 1.0)
+        self.assertEqual(p.wasted.checkState(), QtCore.Qt.Checked)
+        s.fields["imp"].setValue(2.0)                       # anderer Wert: halb, Wert steht dabei
+        self.assertEqual(p.wasted.checkState(), QtCore.Qt.PartiallyChecked)
+        self.assertIn("2 Imp/U", p.wasted.text())
+        p.wasted.click()                                    # Klick aus „halb“: an
+        self.assertAlmostEqual(s.fields["imp"].value(), 1.0)
+        self.assertEqual(p.wasted.text(), p.wasted.TEXT)
+        p.hide()
+
+    def test_wasted_spark_im_setup(self):
+        """Der Haken wird im gewählten Setup gespeichert, beim Wählen des Setups wieder gesetzt und übersteht das
+        Speichern des Setups aus einem Formular (das den Wert nicht kennt)."""
+        from pyst.db import WASTED_SPARK
+        w = self.w
+        s, db = w.page_settings, w.db
+        sid2 = db.save_setup(self.vid, "Viertakt ohne Wasted Spark", {"hauptduese": "120"})
+        w._reload_vehicle_combo(self.vid, self.sid)
+        pump(0.05)
+        i1, i2 = w.setup_combo.findData(self.sid), w.setup_combo.findData(sid2)
+        self.assertGreaterEqual(i1, 0)
+        self.assertGreaterEqual(i2, 0)
+        w.setup_combo.setCurrentIndex(i1)
+        s.fields["imp"].setValue(1.0)
+        self.assertNotIn(WASTED_SPARK, db.setup(self.sid))          # noch nie geschaltet: nichts gespeichert
+        w._lauf_popup_zeigen()
+        p = w.lauf_popup
+        p.wasted.click()                                            # aus -> im Setup 1
+        self.assertIs(db.setup(self.sid)[WASTED_SPARK], False)
+        self.assertIn("gespeichert", w.statusBar().currentMessage())
+        p.wasted.click()
+        self.assertIs(db.setup(self.sid)[WASTED_SPARK], True)
+        w.setup_combo.setCurrentIndex(i2)                           # Setup ohne Wert: Einstellung bleibt
+        self.assertAlmostEqual(s.fields["imp"].value(), 1.0)
+        s.wasted.click()                                            # Haken der Einstellungsseite: Setup 2 aus
+        self.assertIs(db.setup(sid2)[WASTED_SPARK], False)
+        w.setup_combo.setCurrentIndex(i1)                           # zurück: Haken kommt aus dem Setup
+        self.assertAlmostEqual(s.fields["imp"].value(), 1.0)
+        self.assertEqual(p.wasted.checkState(), QtCore.Qt.Checked)
+        w.setup_combo.setCurrentIndex(i2)
+        self.assertAlmostEqual(s.fields["imp"].value(), 0.5)
+        # Formular speichert ohne den Wert: er bleibt; neues Setup aus dem alten nimmt ihn mit
+        db.save_setup(self.vid, "Viertakt", {"hauptduese": "122"}, sid=sid2)
+        self.assertIs(db.setup(sid2)[WASTED_SPARK], False)
+        self.assertEqual(db.setup(sid2)["hauptduese"], "122")
+        self.assertIs(db.setup(db.copy_setup(sid2, "Kopie"))[WASTED_SPARK], False)
+        w.setup_combo.setCurrentIndex(0)                            # kein Setup: gilt allgemein
+        p.wasted.click()
+        self.assertIn("kein Setup", w.statusBar().currentMessage())
+        p.hide()
+
+    def test_einmessen_zeigt_empfindlichkeit(self):
+        """Fenster „Übersetzung“: Empfindlichkeit der Zange als Anzeige, etwa einmal je Sekunde, nur gelesen."""
+        from pyst import basis
+        from pyst.ratio_dialog import RatioDialog
+        E = basis.empfindlichkeit
+        Z = basis.parse_zange
+        self.assertEqual(E(None), ("Zange: nicht verbunden", ""))
+        text, stufe = E(Z("#ZANGE;id=1;verbunden=1;empf_mv=219;spitze_mv=640;agc=0;zrpm=3000"))
+        self.assertEqual(stufe, "ok")
+        self.assertIn("Empfindlichkeit (RV1) 219 mV", text)
+        self.assertIn("Funken-Spitze 640 mV", text)
+        self.assertIn("2,9-fach", text)
+        self.assertIn("AGC aus", text)
+        self.assertEqual(E(Z("#ZANGE;id=1;verbunden=1;empf_mv=400;spitze_mv=520;agc=1"))[1], "warn")
+        self.assertEqual(E(Z("#ZANGE;id=1;verbunden=1;empf_mv=400;spitze_mv=180;agc=1"))[1], "err")
+        text, stufe = E(Z("#ZANGE;id=1;verbunden=1;empf_mv=219;spitze_mv=0;agc=0"))
+        self.assertEqual(stufe, "")
+        self.assertIn("keine Funken", text)
+        text, stufe = E(Z("#ZANGE;id=1;verbunden=1"), 800.0)                        # Basis vor 0.4.1: Spitze aus dem Telegramm
+        self.assertIn("ab 0.4.1", text)
+        self.assertIn("800 mV", text)
+        self.assertEqual(E(Z("#ZANGE;id=1;verbunden=0;empf_mv=219"))[0], "Zange: nicht verbunden")
+        rufe = []
+
+        def zange():
+            rufe.append(time.time())
+            return Z("#ZANGE;id=1;verbunden=1;empf_mv=219;spitze_mv=640;agc=0")
+        w = self.w
+        d = RatioDialog(w, None, w.page_rusefi, w.page_settings.params, lambda _r: None, zange=zange)
+        d.show()
+        pump(1.3)
+        self.assertIn("219 mV", d.empf.text())
+        self.assertTrue(d.empf.isVisible())
+        self.assertTrue(1 <= len(rufe) <= 2, rufe)                                  # nicht bei jedem 50-ms-Takt
+        d.reject()
+        d2 = RatioDialog(w, None, w.page_rusefi, w.page_settings.params, lambda _r: None)
+        d2.show()
+        pump(0.1)
+        self.assertFalse(d2.empf.isVisible())                                       # ohne Basis keine Zeile
+        d2.reject()
+
+    def test_lambda_knopf(self):
+        """Knopf „Lambda ein/aus“ in der Kopfzeile: ohne Basis gesperrt, sonst nach dem Zustand der Basis."""
+        from pyst import basis
+        w = self.w
+        b = w.lambda_btn
+        self.assertFalse(b.isEnabled())                     # keine Basis
+        self.assertEqual(b.text(), mp.LAMBDA_KNOPF)
+        L = basis.LambdaStatus
+        self.assertEqual(mp.lambda_knopf(None)[3], False)
+        self.assertEqual(mp.lambda_knopf(L())[3], False)                           # Firmware zu alt
+        text, tip, stufe, an = mp.lambda_knopf(L("aus", "zeit"))
+        self.assertEqual((text, stufe, an), ("Lambda ein", "", True))
+        self.assertIn("ohne Zange", tip)
+        self.assertIn("Kondenswasser", tip)
+        text, _tip, stufe, an = mp.lambda_knopf(L("scharf", "-", 150))
+        self.assertEqual((text, stufe), ("Lambda ein", theme.WARNUNG))             # bereit: Klick heizt
+        text, tip, stufe, an = mp.lambda_knopf(L("heizt", "-", 180, False, False, 95))
+        self.assertEqual((text, stufe, an), ("Lambda aus", theme.GUT, True))
+        self.assertIn("ohne erkannten Motor", tip)
+        text, _tip, stufe, _an = mp.lambda_knopf(L("heizt", "-", 180, True, False, 95))
+        self.assertEqual((text, stufe), ("Lambda aus", theme.GUT))                 # Motor läuft
+        text, _tip, stufe, _an = mp.lambda_knopf(L("scharf", "unterspannung", 180, False, True, 95))
+        self.assertEqual((text, stufe), ("Lambda aus", theme.FEHLER))              # Hand, aber 12 V zu niedrig
+        # Breite reicht für den längsten Text
+        self.assertGreaterEqual(b.width(), b.fontMetrics().horizontalAdvance("Lambda aus") + 12)
+
+        # Klick: aus -> HAND, heizt -> 0; alte Basis -> Meldung im Band
+        class Bg:
+            def __init__(self):
+                self.rufe = []
+
+            def submit(self, _key, fn, done):
+                self.rufe.append((fn, done))
+
+        class Link:
+            is_basis = True
+
+            def __init__(self):
+                self.gesendet = []
+
+            def lambda_hand(self):
+                self.gesendet.append("HAND")
+                return ["#OK;LAMBDA;1"]
+
+            def lambda_set(self, on):
+                self.gesendet.append(1 if on else 0)
+                return ["#OK;LAMBDA;0"]
+
+        hw = w.page_hw
+        alt = (hw.bg, hw.link, w.link, hw.lam)
+        try:
+            hw.bg, hw.link = Bg(), Link()
+            w.link = hw.link
+            hw.lam = L("aus", "pc")
+            w._lambda_knopf_stand()
+            self.assertTrue(b.isEnabled())
+            b.click()
+            hw.bg.rufe[-1][0]()
+            self.assertEqual(hw.link.gesendet, ["HAND"])
+            hw.lam = L("heizt", "-", 180, False, False, 118)
+            w._lambda_knopf_stand()
+            self.assertEqual(b.text(), "Lambda aus")
+            self.assertIn("background", b.styleSheet())
+            b.click()
+            hw.bg.rufe[-1][0]()
+            self.assertEqual(hw.link.gesendet, ["HAND", 0])
+            hw.lam = L("aus", "pc")
+            w._lambda_knopf_stand()
+            self.assertNotIn("background", b.styleSheet())
+            b.click()
+            hw.bg.rufe[-1][1](["#ERR;LAMBDA;0, 1 oder SWD"], None)       # Basis vor 0.4.1
+            self.assertIn("0.4.1", w.band.text())
+        finally:
+            hw.bg, hw.link, w.link, hw.lam = alt
+            w._lambda_knopf_stand()
+        self.assertFalse(b.isEnabled())
+
+    def test_lambda_gross(self):
+        """Lambda ohne Motor: statt des Diagramms der Wert groß, zu jeder vollen Minute blinkt die Anzeige, sie geht
+        nicht von selbst aus; Klick zeigt das Diagramm wieder, „Lambda aus“ beendet."""
+        from pyst import basis
+        L = basis.LambdaStatus
+        heizt = L("heizt", "-", 180, False, False, 5)
+        # Inhalt
+        self.assertEqual(mp.lambda_gross(heizt, {"lam": 0.981, "afr": 14.42}, True, 75.0)[:4],
+                         ("0,98", "Lambda", "AFR 14,4 · heizt ohne Motor seit 1:15", theme.GUT))
+        self.assertEqual(mp.lambda_gross(heizt, {"lam": 0.981, "afr": 14.42}, False, 5.0)[:2], ("14,4", "AFR"))
+        wert, _e, unter, stufe, _b = mp.lambda_gross(heizt, {}, True, 5.0)
+        self.assertEqual((wert, stufe), ("–", theme.WARNUNG))
+        self.assertIn("heizt auf", unter)
+        wert, _e, unter, stufe, _b = mp.lambda_gross(L("scharf", "unterspannung", 180, False, True, 5), {}, True, 5.0)
+        self.assertEqual((wert, stufe), ("–", theme.FEHLER))
+        self.assertIn("12 V", unter)
+        # Blinken: nicht in der ersten Minute, dann zu jeder vollen Minute LAMBDA_BLINK_S lang im Halbsekundentakt
+        blinkt = lambda s: mp.lambda_gross(heizt, {"lam": 1.0, "afr": 14.7}, True, s)[4]
+        self.assertFalse(any(blinkt(s / 4.0) for s in range(0, 240)))
+        self.assertTrue(blinkt(60.0) and not blinkt(60.5) and blinkt(61.0) and blinkt(62.2))
+        self.assertFalse(any(blinkt(60.0 + mp.LAMBDA_BLINK_S + s / 4.0) for s in range(0, 220)))
+        self.assertTrue(blinkt(3600.0) and blinkt(7261.2))                         # auch nach Stunden, nie aus
+
+        class Link:
+            is_basis = True
+
+        w = self.w
+        hw = w.page_hw
+        g = w.lambda_gross
+        alt = (w.link, hw.lam, dict(w._live))
+        try:
+            w.link, hw.lam = Link(), L("aus", "pc")
+            w._lambda_gross_takt(1000.0)
+            self.assertTrue(g.isHidden())
+            hw.lam = heizt
+            w._live = {"lam": 0.981, "afr": 14.42}
+            w._lambda_gross_takt(1000.0)
+            self.assertFalse(g.isHidden())
+            self.assertEqual(g.geometry(), w.plot.rect())                          # das Diagramm ist ganz verdeckt
+            self.assertIn(g.wert.text(), ("0,98", "14,4"))
+            self.assertIn("seit 0:00", g.unter.text())
+            self.assertGreaterEqual(g.schrift_px(), 48)
+            w._lambda_gross_takt(1000.0 + 3 * 3600.0)                              # Stunden später: steht noch
+            self.assertFalse(g.isHidden())
+            self.assertIn("seit 180:00", g.unter.text())
+            self.assertTrue(g.blink)
+            w._lambda_gross_takt(1000.0 + 3 * 3600.0 + 10.0)
+            self.assertFalse(g.blink)
+            z = w.lambda_zurueck
+            self.assertTrue(z.isHidden())
+            g.mousePressEvent(QtGui.QMouseEvent(QtCore.QEvent.MouseButtonPress, QtCore.QPointF(50, 50),
+                                                QtCore.QPointF(50, 50), QtCore.Qt.LeftButton, QtCore.Qt.LeftButton,
+                                                QtCore.Qt.NoModifier))
+            self.assertFalse(g.isHidden())                                         # Klick auf die Fläche schließt nicht
+            g.b_diagramm.click()                                                   # „Diagramm zeigen“
+            self.assertTrue(g.isHidden())
+            self.assertFalse(z.isHidden())                                         # Weg zurück liegt im Diagramm
+            self.assertGreater(z.x(), w.plot.width() // 2)
+            w._lambda_gross_takt(1000.0 + 3 * 3600.0 + 11.0)
+            self.assertTrue(g.isHidden())
+            z.click()                                                              # „Lambda groß zeigen“
+            self.assertFalse(g.isHidden())
+            self.assertTrue(z.isHidden())
+            self.assertNotIn("seit 0:00", g.unter.text())                          # die Dauer läuft weiter
+            g.b_diagramm.click()
+            self.assertTrue(g.isHidden())
+            # derselbe Knopf im Reiter Oszi / Dauermessung
+            w._lambda_knopf_stand()
+            ob = w.page_oszi.lambda_btn
+            self.assertEqual((ob.text(), ob.isEnabled()), ("Lambda aus", True))
+            self.assertIn("background", ob.styleSheet())
+            hw.lam = L("aus", "pc")                                                # aus, neu ein: Anzeige kommt wieder
+            w._lambda_gross_takt(20000.0)
+            hw.lam = heizt
+            w._lambda_gross_takt(20001.0)
+            self.assertFalse(g.isHidden())
+            self.assertIn("seit 0:00", g.unter.text())
+            w.link = None                                                          # Basis weg: Anzeige weg
+            w._lambda_gross_takt(20002.0)
+            self.assertTrue(g.isHidden() and z.isHidden())
+        finally:
+            w.link, hw.lam, w._live = alt
+            w._lambda_gross_takt()
+            w._lambda_knopf_stand()
+        self.assertFalse(w.page_oszi.lambda_btn.isEnabled())
 
     def test_laufliste_als_seitenleiste(self):
         w = self.w

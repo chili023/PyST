@@ -1,4 +1,4 @@
-# PyST 1.4.4
+# PyST 1.5
 
 Bedienung mit Bildern: [Wiki](https://github.com/chili023/PyST/wiki)
 
@@ -309,10 +309,17 @@ Quelle („Quelle: GitHub chili023/PyST › firmware · Stand …“), dazu **Je
   Tooltip sagt, was zu tun ist. Ports werden dafür nur aufgelistet, nie geöffnet. Ist alles aktuell, steht „Aktuell ✔“ auf dem Knopf. Darunter die Gruppe „Ablauf“ mit
   Fortschritt, **Alle verfügbaren Updates (n) …** und **Abbrechen**.
 - **Expertenmodus**: Gruppe „Geräte (Expertenmodus: alle Bausteine einzeln)“, je Zeile Port (nur Arduino Mega und
-  STM32 (F446), die anderen sucht PyST selbst), Weg, Datei, auf dem Gerät, verfügbar, Zustand, **Aktualisieren** bzw.
-  **Flashen**, **Datei wählen …**, **Erstflash …** (Weg im Tooltip) und der Haken **erzwingen** (auch gleiche oder
+  STM32 (F446), die anderen sucht PyST selbst), Weg, auf dem Gerät, wird geflasht, Zustand, **Datei wählen …**,
+  **Aktualisieren** bzw. **Flashen**, **Erstflash …** (Weg im Tooltip) und der Haken **erzwingen** (auch gleiche oder
   ältere Version bzw. Datei mit ungeprüfter Signatur flashen). Nicht angeschlossene Zeilen sind nur abgeblendet und
   bleiben bedienbar (Erstflash leerer Platinen).
+
+  Alles zu einem Gerät passiert in seiner Zeile. Ohne eigene Datei steht unter „wird geflasht“ die Version aus dem
+  Firmware-Repo, und der Knopf lädt und flasht sie. Nach **Datei wählen …** steht dort „x.y.z · eigene Datei“, der
+  Knopf heißt **Datei flashen** und flasht genau diese Datei; **✕** daneben nimmt sie zurück. Erlaubt: `.pystfw`
+  (Basis, Basis-ESP, Zange), `.hex` (Mega), `.bin` (F446, Lambda). Die Signatur wird immer geprüft; gleiche oder
+  ältere Version und Dateien mit ungeprüfter Signatur gehen nur mit dem Haken **erzwingen** der Zeile.
+  **Erstflash …** fragt jedes Mal nach der Datei bzw. dem Build-Ordner (der zuletzt benutzte ist vorgeschlagen).
 
   | Zeile | Weg | Datei | Erstflash … (Weg) |
   |---|---|---|---|
@@ -324,20 +331,11 @@ Quelle („Quelle: GitHub chili023/PyST › firmware · Stand …“), dazu **Je
   | STM32 (F446) | Laufwerk, st-flash, DFU | `.bin` | ST-Link oder DFU |
 
   Darunter:
-  - „Eigene Datei (statt Firmware-Repo)“: **Gerät** wählen (die einzelnen Flash-Ziele „Zange per USB (Update-Datei)“,
-    „Zange Erstflash per esptool (Build-Ordner)“, „Basis STM32“, „Basis STM32 per ST-Link (Erstprogrammierung)“,
-    „Basis-ESP per USB (Update-Datei)“, „Basis-ESP Erstflash per Brücke (Build-Ordner)“, „Lambda (F042) per CAN“,
-    „Arduino Mega (PST 3.x)“, „STM32 (F446) per USB“, „STM32 (F446) Erstflash per ST-Link/DFU“), dann Datei bzw.
-    Ordner wählen. Erlaubt: `.pystfw` (Basis, Basis-ESP, Zange), `.hex` (Mega), `.bin` (F446, Lambda). Ohne geprüfte
-    Signatur nur mit **Version erzwingen / Downgrade erlauben**.
-  - „Erstflash (leere oder verkonfigurierte Platine)“: je eine Zeile Basis STM32 (ST-Link (SWD), Gesamtdatei),
-    Basis-ESP (ESP-Brücke über die Basis (esptool)), Zange (esptool über USB-C), Arduino Mega (avrdude,
-    Arduino-Bootloader, 115200 Bd) und STM32 (F446) (ST-Link (st-flash) oder USB-DFU (BOOT0)), jeweils **Starten …**.
-  - „Zange – Update per USB“ mit Warnung und **Aktualisieren**.
+  - „Zange – Update per USB“ mit Warnung und **Aktualisieren** (derselbe Knopf wie in der Zeile Zange).
   - „Protokoll“ mit **Protokoll kopieren** und **Protokoll speichern …**.
 
-Die folgenden Absätze nennen die Flash-Ziele so, wie sie in der Auswahl **Gerät** unter „Eigene Datei“ heißen. In der
-Kundenansicht stecken sie hinter den Karten, im Expertenmodus hinter den Zeilen.
+Die folgenden Absätze nennen die Flash-Ziele so, wie sie im Protokoll und in den Rückfragen heißen. In der
+Kundenansicht stecken sie hinter den Karten, im Expertenmodus hinter den Zeilen (Knopf der Zeile bzw. „Erstflash …“).
 
 „Basis STM32“ nimmt eine Update-Datei (`.pystfw`, siehe [Firmware-Updates der Basis](#firmware-updates-der-basis)) und braucht
 weder Treiber noch Zusatzprogramm (reines Python mit pyserial).
@@ -365,7 +363,7 @@ mit einer Basis gekoppelt und synchron ist (Fehler 20: Basis ausschalten), ohne 
 (Fehler 21). Fehler 11 heißt Signatur oder Schlüssel passen nicht, 12 Rückfall gesperrt. **Die Zange nie am laufenden
 Motor per USB anschließen:** Sie ist dann galvanisch mit dem PC verbunden.
 
-„Zange Erstflash per esptool (Build-Ordner)“ (Expertenmodus: „Erstflash …“ in der Zeile Zange bzw. „Starten …“
+„Zange Erstflash per esptool (Build-Ordner)“ (Expertenmodus: „Erstflash …“ in der Zeile Zange; bis 1.4.4 auch „Starten …“
 in der Gruppe Erstflash) ist der bisherige Weg mit dem ganzen Build (Bootloader, Partitionstabelle, OTA-Daten, App). Ihn braucht jede Zange einmal für 0.4.0, weil sich der Bootloader ändert (App-Rollback), danach geht es
 mit der Update-Datei weiter. Ein bis PyST 1.4 unter „Zange“ eingetragener Build-Ordner wandert von selbst in dieses Ziel.
 
@@ -448,6 +446,16 @@ Zange (Standard T4 lang). „Bereit“ heißt nur
 Vorheizen, volle Heizung erst mit Motor (Rolle oder Zündfunken). Ohne Motor schaltet die Basis nach `lambda_off_min` (Standard
 3 min) selbst ab, auch wenn PC oder USB ausfallen. Zustand auch in der Statusleiste und unter Einstellungen › Lambda
 („Prüfen: Wideband (F042) und Heizung“).
+
+Lambda ohne Motor: Knopf **Lambda ein** in der Kopfzeile von Messen (`#LAMBDA HAND`). Die Sonde heizt dann auch ohne
+Zange und bei stehender Rolle, etwa im Leerlauf. Mit Basis ab 0.4.2 ohne Zeitgrenze, bis **Lambda aus** gedrückt wird
+(Basis 0.4.1 schaltet nach 2 min auf Bereitschaft zurück, ältere lehnen ab). Solange das läuft, steht statt des
+Diagramms der Lambda-Wert groß da, darunter AFR bzw. Lambda und seit wann die Sonde heizt. Zu jeder vollen Minute
+blinkt die Anzeige 3 s gelb als Erinnerung; abgeschaltet wird nichts. **Diagramm zeigen** oben rechts in der Anzeige
+holt das Diagramm zurück, **Lambda groß zeigen** an derselben Stelle im Diagramm die große Anzeige; im Lauf steht
+immer das Diagramm da. Denselben Knopf **Lambda ein** / **Lambda aus** gibt es im Reiter Oszi / Dauermessung, daneben
+steht Lambda als Zahl; der Linienschreiber hat dort den Kanal „Lambda“ (AFR bleibt unter „Kanäle …“ wählbar). Achtung: Fällt der PC aus, heizt die Sonde weiter, bis die Basis stromlos ist. Nur bei
+warmem Abgas einschalten, Kondenswasser im kalten Auspuff kann die Sonde zerstören.
 
 **Tasten der Zange** (Einstellungen › Zange › Tasten der Zange, Zange ab 0.1.3, Basis ab 0.2.3): Fest in der Firmware und ohne PC nutzbar sind Einschalten, T1
 lang aus, T1 + T2 koppeln, T2 lang Blitzmodus und im Blitzmodus Marker, Aufnahme und φ. Sechs Gesten sind außerhalb des Blitzmodus frei
