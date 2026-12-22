@@ -33,6 +33,7 @@ from .analog_page import AnalogPage
 from .channels import lambda_from_afr, run_channels, run_faults
 from .db import VEHICLE_FIELDS, Database, base_dir
 from .dialogs import FieldForm, SetupForm
+from .einst_widgets import ZahlFeld
 from .basis import ZANGE_USB_WARNUNG
 from .flash_page import FlashPage
 from .pruef_page import PruefPage
@@ -76,6 +77,9 @@ UEBERSETZUNG_TIP = ("Manuell: der eingetragene, von Hand abgeglichene oder einge
                     "Automatik (Funkenmessung): nach jedem Lauf wird die Übersetzung aus Zündung/Rolle des Laufs bestimmt "
                     "(getrimmter Mittelwert wie beim Einmessen) und der Lauf damit ausgewertet; der Wert wird "
                     "übernommen. Bis dahin rechnen Live-Kurve und Laufgrenzen mit dem eingetragenen Wert.")
+
+REIFEN_TIP = ("Übersetzung ohne Zündsignal rechnen: Reifen wählen (Vespa, Yamaha R6, Simson, eigene), Primär-, Gang- und "
+              "Sekundärübersetzung eintragen")
 
 # (Feld, Beschriftung, Min, Max, Nachkommastellen)
 PARAM_FIELDS = {
@@ -238,7 +242,7 @@ class SettingsPage(QtWidgets.QScrollArea):
         self.filter_form.addRow("Filter in", self.filter_mode)
         for group, fields in PARAM_FIELDS.items():
             for key, label, lo, hi, dec in fields:
-                sp = QtWidgets.QDoubleSpinBox()
+                sp = ZahlFeld()
                 sp.setRange(lo, hi)
                 sp.setDecimals(dec)
                 if dec == 2 and key.endswith("_s"):
@@ -271,8 +275,14 @@ class SettingsPage(QtWidgets.QScrollArea):
                     knoepfe.addWidget(self.ratio_btn)
                     knoepfe.addWidget(self.abgleich_btn)
                     knoepfe.addStretch(1)
+                    self.reifen_btn = QtWidgets.QPushButton("Aus Reifen und Gang …")
+                    self.reifen_btn.setToolTip(REIFEN_TIP)
+                    knoepfe2 = QtWidgets.QHBoxLayout()
+                    knoepfe2.addWidget(self.reifen_btn)
+                    knoepfe2.addStretch(1)
                     boxes[ziel].addRow(label, sp)
                     boxes[ziel].addRow("", knoepfe)
+                    boxes[ziel].addRow("", knoepfe2)
                     continue
                 boxes[ziel].addRow(label, sp)
                 if key == "imp":                   # Haken „Wasted Spark“ = 1 Imp/U, ohne = 0,5 (auch im Lauf-Popup)
@@ -581,7 +591,7 @@ class DatabasePage(QtWidgets.QWidget):
         top.addRow("Name", self.sname)
         top.addRow("Notiz", self.snotiz)
         sl.addLayout(top)
-        self.sform = SetupForm()
+        self.sform = SetupForm(db=db)
         sl.addWidget(self.sform, 1)
         right.addWidget(sbox, 1)
 
@@ -2196,6 +2206,7 @@ class MainWindow(MessenMixin, QtWidgets.QMainWindow):
         s.verluste_lay.addWidget(kalib_box, 1)
         s.ratio_btn.clicked.connect(self.on_measure_ratio)
         s.abgleich_btn.clicked.connect(self.on_abgleich_live)
+        s.reifen_btn.clicked.connect(self.on_reifen_uebersetzung)
         self.settings.setdefault("start_nachfrage_setup", True)
         s.start_nachfrage.toggled.connect(self._start_nachfrage_geaendert)
         self.settings.setdefault(NACH_LAUF_FENSTER, True)

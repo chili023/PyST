@@ -6,6 +6,7 @@ from typing import Dict, Optional
 
 from PySide6 import QtCore, QtWidgets
 
+from . import reifen as rf
 from .db import SETUP_FIELDS, VEHICLE_FIELDS, Database
 
 
@@ -47,10 +48,11 @@ class FieldForm(QtWidgets.QWidget):
 
 
 class SetupForm(QtWidgets.QScrollArea):
-    """Alle Setup-Gruppen in zwei Spalten, scrollbar."""
+    """Alle Setup-Gruppen in zwei Spalten, scrollbar. db: Datenbank mit den eigenen Reifen („Reifen wählen …“)."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, db: Optional[Database] = None):
         super().__init__(parent)
+        self.db = db
         self.setWidgetResizable(True)
         inner = QtWidgets.QWidget()
         grid = QtWidgets.QGridLayout(inner)
@@ -60,9 +62,38 @@ class SetupForm(QtWidgets.QScrollArea):
             lay = QtWidgets.QVBoxLayout(gb)
             f = FieldForm(fields)
             lay.addWidget(f)
+            if rf.F_UMFANG in f.widgets:
+                self._reifen_knopf(lay, f)
             grid.addWidget(gb, i // 2, i % 2)
             self.forms.append(f)
         self.setWidget(inner)
+
+    def _reifen_knopf(self, lay: QtWidgets.QVBoxLayout, f: FieldForm):
+        """Gruppe Antrieb: Knopf „Reifen wählen …“ und Beispiele in den Feldern der Übersetzung."""
+        f.widgets[rf.F_PRIMAER].setPlaceholderText("Zahl oder Zähne, z. B. 65/20")
+        f.widgets[rf.F_GANG].setPlaceholderText("des Messgangs, z. B. 1,444 oder 26/18")
+        f.widgets[rf.F_SEKUNDAER].setPlaceholderText("Zahl oder Zähne, z. B. 45/16")
+        self.reifen_btn = QtWidgets.QPushButton("Reifen wählen …")
+        self.reifen_btn.setToolTip("Reifen aus der Liste (Vespa, Yamaha R6, Simson, eigene) mit Umfang ins Setup "
+                                   "eintragen und die Übersetzung nKW/nRolle ansehen")
+        self.reifen_btn.clicked.connect(self.reifen_waehlen)
+        zeile = QtWidgets.QHBoxLayout()
+        zeile.addStretch(1)
+        zeile.addWidget(self.reifen_btn)
+        lay.addLayout(zeile)
+
+    def reifen_waehlen(self) -> bool:
+        from .reifen_dialog import ReifenDialog, rollenumfang
+        dlg = ReifenDialog(self.db, self.values(), rollenumfang(self), fuer_formular=True, parent=self)
+        ok = dlg.exec() == QtWidgets.QDialog.Accepted
+        if ok:
+            felder = dlg.felder()
+            for f in self.forms:
+                for k, w in f.widgets.items():
+                    if k in felder:
+                        w.setText(felder[k])
+        dlg.deleteLater()
+        return ok
 
     def values(self) -> Dict[str, str]:
         out = {}
@@ -108,7 +139,7 @@ class EditDialog(QtWidgets.QDialog):
         top.addRow("Name", self.sname)
         top.addRow("Notiz", self.snotiz)
         sl.addLayout(top)
-        self.sform = SetupForm()
+        self.sform = SetupForm(db=db)
         sl.addWidget(self.sform, 1)
         lay.addWidget(sbox, 1)
 

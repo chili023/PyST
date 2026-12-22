@@ -88,7 +88,7 @@ class LaufSetupDialog(QtWidgets.QDialog):
         lay.addWidget(self.hinweis)
         self.vergleich = theme.rolle(QtWidgets.QLabel(""), "neben")
         lay.addWidget(self.vergleich)
-        self.form = SetupForm()
+        self.form = SetupForm(db=db)
         lay.addWidget(self.form, 1)
         lay.addWidget(theme.rolle(QtWidgets.QLabel("Notiz zum Lauf"), "titel"))
         self.notiz = QtWidgets.QLineEdit(row.notiz)

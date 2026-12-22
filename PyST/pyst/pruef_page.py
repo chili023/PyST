@@ -15,6 +15,7 @@ from . import farben
 from . import theme
 from . import pruef
 from .bg import Bg
+from .einst_widgets import ZahlFeld
 from .pruef import Check
 from .umbruch import UmbruchLayout
 
@@ -119,7 +120,7 @@ class PruefPage(QtWidgets.QWidget):
         self.f_sec.setRange(2, 120)
         self.f_sec.setValue(10)
         self.f_sec.setSuffix(" s")
-        self.f_soll = QtWidgets.QDoubleSpinBox()
+        self.f_soll = ZahlFeld()
         self.f_soll.setRange(0, 500)
         self.f_soll.setDecimals(1)
         self.f_soll.setSpecialValueText("beliebig")

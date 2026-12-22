@@ -68,13 +68,14 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import analog, mittelwert, tasten, theme
 from .abgleich_dialog import AbgleichDialog, skala_bereich
-from .einst_widgets import WastedSpark
+from .einst_widgets import WastedSpark, ZahlFeld
 from .bg import wait_in_thread, waiting
 from .channels import fault_text, lambda_from_afr
 from .db import (ART_LAUF, ECU_PREFIX, LIVE_KANAELE, LIVE_MAX, LIVE_STANDARD, MESSPLAETZE, SCHNELLWERT_MAX,
                  SCHNELLWERT_STANDARD, SETUP_FIELDS, field_label, messplaetze, wert_text)
 from .kacheln import GROSS, KLEIN, MINI, Kanal, SeitenLeiste, WertKachel, farb_icon, schloss_icon, zahl
 from .plots import EXTRA_PREFIX, DynoPlot, run_color
+from .reifen_dialog import ReifenDialog
 from .runner import ACTIVE, COAST, DONE, KLIMA, RUN, WAIT
 from .statusleiste import StatusFeld
 from .umbruch import UmbruchLayout
@@ -125,7 +126,8 @@ LAUF_KANAL = {"ign": "Drehzahl Zündung", "v": "Geschwindigkeit", "egt1": "EGT 1
 ZEILE_KURZ = {"hauptduese": "Hauptdüse", "nadelduese": "Nadeldüse", "leerlaufduese": "Leerlaufdüse"}
 # Kurzname eines Setup-Felds in der Marke („HD 135 → HD 138“) und im Vorschlag fuer den neuen Setup-Namen
 KURZ = {"hauptduese": "HD", "nadelduese": "ND", "leerlaufduese": "LLD", "clip": "Clip", "zzp": "ZZP",
-        "nadel": "Nadel", "sekundaer": "Sek.", "primaer": "Prim.", "kerze": "Kerze", "auspuff": "Auspuff"}
+        "nadel": "Nadel", "sekundaer": "Sek.", "primaer": "Prim.", "gang_i": "Gangüb.", "reifen_umfang_mm": "Umfang",
+        "kerze": "Kerze", "auspuff": "Auspuff"}
 
 # Balkenbereich je PST-Kanal: (min, max, Nachkommastellen, Zonen, Marke statt Fuellung)
 _STD = {p["kanal"]: p for p in LIVE_STANDARD}
@@ -469,7 +471,7 @@ class GrenzenDialog(QtWidgets.QDialog):
 
     @staticmethod
     def _feld(v: float, dez: int) -> QtWidgets.QDoubleSpinBox:
-        f = QtWidgets.QDoubleSpinBox()
+        f = ZahlFeld()
         f.setRange(-100000.0, 100000.0)
         f.setDecimals(dez)
         f.setValue(float(v))
@@ -2072,12 +2074,13 @@ class LaufEinstellungen(QtWidgets.QFrame):
     (seite = SettingsPage, dieselben Einstellungen): Aenderungen gelten sofort und stehen an beiden Orten."""
     einmessen = QtCore.Signal()
     live_abgleich = QtCore.Signal()
+    reifen = QtCore.Signal()
     alle_einstellungen = QtCore.Signal()
     geschlossen = QtCore.Signal()
 
     def __init__(self, seite, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(parent, QtCore.Qt.Popup)
-        from .gui import UEBERSETZUNG_ARTEN, UEBERSETZUNG_TIP
+        from .gui import REIFEN_TIP, UEBERSETZUNG_ARTEN, UEBERSETZUNG_TIP
         self.setObjectName("laufpopup")
         self.seite = seite
         lay = QtWidgets.QVBoxLayout(self)
@@ -2118,6 +2121,14 @@ class LaufEinstellungen(QtWidgets.QFrame):
         row.addWidget(self.b_abgleich)
         row.addStretch(1)
         lay.addLayout(row)
+        rrow = QtWidgets.QHBoxLayout()
+        rrow.setContentsMargins(einzug, 0, 0, 0)
+        self.b_reifen = QtWidgets.QPushButton("Aus Reifen und Gang …")
+        self.b_reifen.setToolTip(REIFEN_TIP)
+        self.b_reifen.clicked.connect(self._reifen)
+        rrow.addWidget(self.b_reifen)
+        rrow.addStretch(1)
+        lay.addLayout(rrow)
 
         lay.addSpacing(4)
         lay.addWidget(self.art["funken"])
@@ -2195,7 +2206,7 @@ class LaufEinstellungen(QtWidgets.QFrame):
     def _spiegel(self, key: str) -> QtWidgets.QDoubleSpinBox:
         """Drehfeld, das das gleichnamige Feld der Rolle/Lauf-Seite spiegelt (in beide Richtungen)."""
         src = self.seite.fields[key]
-        sp = QtWidgets.QDoubleSpinBox()
+        sp = ZahlFeld()
         sp.setRange(src.minimum(), src.maximum())
         sp.setDecimals(src.decimals())
         sp.setSingleStep(src.singleStep())
@@ -2274,6 +2285,10 @@ class LaufEinstellungen(QtWidgets.QFrame):
     def _live_abgleich(self):
         self.hide()
         self.live_abgleich.emit()
+
+    def _reifen(self):
+        self.hide()
+        self.reifen.emit()
 
     def _alle(self):
         self.hide()
@@ -2640,6 +2655,7 @@ class MessenMixin:
             p = self.lauf_popup = LaufEinstellungen(self.page_settings, self)
             p.einmessen.connect(self.on_measure_ratio)
             p.live_abgleich.connect(self.on_abgleich_live)
+            p.reifen.connect(self.on_reifen_uebersetzung)
             p.wasted.geschaltet.connect(self._zuendimpulse_an_zange)
             p.alle_einstellungen.connect(lambda: self.show_page(self.page_settings))
             p.geschlossen.connect(self._persist)
@@ -2702,6 +2718,45 @@ class MessenMixin:
         d.finished.connect(fertig)
         d.show()
         d.raise_()
+
+    def on_reifen_uebersetzung(self):
+        """Fenster „Übersetzung aus Reifen und Gang“ mit den Werten des gewaehlten Setups (samt ungespeicherten
+        SETUP-WERTEN). Übernehmen: Übersetzung setzen, Art von Hand, auf Wunsch Reifen und Antrieb ins Setup."""
+        if self._lauf_aktiv():
+            return
+        sid = self.setup_combo.currentData()
+        setup = (self.db.setup(sid) or {}) if sid else {}
+        seite = self.page_settings
+        feld = seite.fields["ratio"]
+        dlg = ReifenDialog(self.db, {**setup, **self.setup_zeile.aenderungen()}, seite.fields["roll_circ"].value(),
+                           setup=setup.get("name") or ("(ohne Namen)" if setup else ""), ist=feld.value(), parent=self)
+        ok = dlg.exec() == QtWidgets.QDialog.Accepted
+        i, felder, im_setup = dlg.uebersetzung(), dlg.felder(), dlg.im_setup()
+        dlg.deleteLater()
+        if not ok or i is None:
+            return
+        feld.setValue(i)
+        hand = seite.ratio_art.findData("hand")
+        if hand >= 0:
+            seite.ratio_art.setCurrentIndex(hand)
+        if im_setup and setup:
+            self._setup_felder_speichern(sid, felder)
+        self._persist()
+        self._set_status(f"Übersetzung = {zahl(feld.value(), 3)} aus Reifen und Gang"
+                         + (", im Setup gespeichert" if im_setup and setup else ""), theme.GUT)
+
+    def _setup_felder_speichern(self, sid: int, felder: Dict[str, str]):
+        """Einzelne Felder im gespeicherten Setup ablegen. Andere ungespeicherte SETUP-WERTE bleiben ungespeichert."""
+        s = self.db.setup(sid)
+        if s is None:
+            return
+        data = {k: v for k, v in s.items() if k not in ("id", "vehicle_id", "name", "notiz")}
+        neu = {k: v for k, v in felder.items() if v != wert_text(data.get(k))}
+        if neu:
+            self.db.save_setup(s["vehicle_id"], s["name"], {**data, **neu}, s["notiz"], sid)
+            self._db_changed()
+        for k in set(felder) & set(self.setup_zeile.aenderungen()):
+            self.setup_zeile.set_wert(k, felder[k])           # jetzt gespeichert: nicht mehr „geändert“
 
     def _zange_blitz(self) -> bool:
         zst = getattr(self.page_hw, "zst", None)

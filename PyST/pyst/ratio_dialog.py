@@ -18,6 +18,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import physics
 from . import theme
+from .einst_widgets import ZahlFeld
 
 ECU_RPM = "RPMValue"
 SOURCES = (("board", "Zündabnehmer (Messboard)"), ("ecu", "rusEFI (Drehzahl vom Steuergerät)"))
@@ -49,7 +50,7 @@ class RatioDialog(QtWidgets.QDialog):
         top = QtWidgets.QHBoxLayout()
         lbl = QtWidgets.QLabel("<b>Eingestellte Übersetzung nKW/nRolle</b>")
         top.addWidget(lbl)
-        self.current_spin = QtWidgets.QDoubleSpinBox()
+        self.current_spin = ZahlFeld()
         self.current_spin.setRange(0.01, 100.0)
         self.current_spin.setDecimals(3)
         self.current_spin.setSingleStep(0.01)
@@ -83,7 +84,7 @@ class RatioDialog(QtWidgets.QDialog):
         lay.addWidget(self.empf)
 
         form = QtWidgets.QFormLayout()
-        self.duration = QtWidgets.QDoubleSpinBox()
+        self.duration = ZahlFeld()
         self.duration.setRange(1.0, 60.0)
         self.duration.setDecimals(0)
         self.duration.setSuffix(" s")
@@ -134,7 +135,7 @@ class RatioDialog(QtWidgets.QDialog):
 
         vl = QtWidgets.QHBoxLayout()
         vl.addWidget(QtWidgets.QLabel("Übersetzung (rote Linie):"))
-        self.value_spin = QtWidgets.QDoubleSpinBox()
+        self.value_spin = ZahlFeld()
         self.value_spin.setRange(0.001, 100.0)
         self.value_spin.setDecimals(3)
         self.value_spin.setSingleStep(0.005)

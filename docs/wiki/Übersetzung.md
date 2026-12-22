@@ -13,7 +13,32 @@ Es gibt zwei Arten, zu wählen unter **Lauf-Einstellungen …** oder **Einstellu
 
 ## 1. Von Hand eintragen
 
-Wert in das Feld **Übersetzung** eintragen (Lauf-Einstellungen oder Rolle/Lauf). Fertig.
+Wert in das Feld **Übersetzung** eintragen (Lauf-Einstellungen oder Rolle/Lauf). Fertig. Punkt und Komma gelten beide als
+Dezimalzeichen.
+
+### Aus Reifen und Gang rechnen
+
+Ohne Zündsignal: **Aus Reifen und Gang …** öffnet ein Fenster, in dem PyST die Übersetzung ausrechnet.
+
+| Element | Funktion |
+|---|---|
+| Liste **Reifen auf der Rolle** | feste Auswahl für Vespa, Yamaha R6 und Simson, darüber die eigenen Reifen |
+| **Reifen** | Name oder Größe. Steht eine Größe im Text (180/55-17, 3.50-10, 2 3/4-16), rechnet PyST den Umfang |
+| **Umfang** | Abrollumfang in mm, darf von Hand geändert werden |
+| **Als eigenen Reifen speichern** / **Eigenen löschen** | eigene Reifen gelten für alle Fahrzeuge |
+| **Primär-, Gang-, Sekundärübersetzung** | als Zahl (3,25) oder Zähne (65/20). Daneben steht der gelesene Wert |
+| Haken **im Setup speichern** | Reifen und Antrieb in das gewählte Setup schreiben |
+| **Übernehmen** | Übersetzung setzen, Art wird **Manuell** |
+
+Bei der **Gangübersetzung** ist die Übersetzung des Messgangs gemeint, nicht seine Nummer. Zähne dort als
+getrieben/treibend eintragen (26/18). Bei Primär und Sekundär ist die Reihenfolge egal. Hat das Fahrzeug weder Kette noch
+Riemen (Vespa), bleibt Sekundär leer.
+
+Der Umfang der festen Reifen ist aus der Größe gerechnet. Belastet auf der Rolle ist er etwas kleiner, die Übersetzung also
+etwas größer. Genauer wird es so: Reifen mit Fahrer eine Umdrehung abrollen, Strecke messen, als eigenen Reifen speichern.
+Oder das Ergebnis danach [live abgleichen](#3-live-abgleichen).
+
+Für Variomatik gibt es keine feste Übersetzung, dort hilft die Rechnung nicht.
 
 ## 2. Einmessen
 
@@ -100,6 +125,7 @@ PyST lehnt den Wert ab, wenn
 
 ## Experten
 
+- Aus Reifen und Gang: i = Primär · Gang · Sekundär · Rollenumfang / Reifenumfang.
 - Die Funkenmessung rechnet: i = nZündung / nRolle mit nZündung = 60 · fZündung / (Imp/U).
 - Im Live-Kanal **Übersetzung Zündung/Rolle** bzw. **Übersetzung ECU/Rolle** sieht man das Verhältnis laufend
   (Kachel in [Messen](Messen.md#rechte-spalte)).

@@ -26,7 +26,8 @@ ZEILE_PX = 38
 
 # kurze Spaltentitel der Schnellwerte (sonst db.field_label)
 KURZ = {"clip": "Clip", "zzp": "ZZP [° v. OT]", "nadelduese": "Nadeldüse", "leerlaufduese": "Leerlaufdüse",
-        "gemischschraube": "Gemischschr.", "sekundaer": "Sekundär", "primaer": "Primär"}
+        "gemischschraube": "Gemischschr.", "sekundaer": "Sekundär", "primaer": "Primär",
+        "gang_i": "Gangüb.", "reifen_umfang_mm": "Umfang"}
 
 
 # ============================================================================================== reine Funktionen

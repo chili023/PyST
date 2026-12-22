@@ -70,12 +70,14 @@ SETUP_FIELDS = [
         ("primaer", "Primärübersetzung", "text"),
         ("sekundaer", "Sekundär / Endübersetzung", "text"),
         ("gang", "Gang (Messgang)", "text"),
+        ("gang_i", "Gangübersetzung", "text"),
         ("vario", "Variomatik", "text"),
         ("rollen", "Rollengewichte [g]", "text"),
         ("kupplung", "Kupplung / Federn", "text"),
         ("gegendruckfeder", "Gegendruckfeder", "text"),
         ("riemen", "Riemen / Kette", "text"),
         ("reifen", "Reifen / Luftdruck", "text"),
+        ("reifen_umfang_mm", "Reifenumfang [mm]", "num"),     # Reifen auf der Rolle, siehe reifen.py
     ]),
     ("Ein- und Auslass", [
         ("luftfilter", "Luftfilter", "text"),

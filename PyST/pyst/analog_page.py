@@ -27,7 +27,7 @@ OHNE_WERTE_S = 3.0                   # verbunden, aber so lange keine Werte: „
 
 
 def _zahl_feld(lo: float = -1e6, hi: float = 1e6, dez: int = 3) -> QtWidgets.QDoubleSpinBox:
-    s = QtWidgets.QDoubleSpinBox()
+    s = ew.ZahlFeld()
     s.setRange(lo, hi)
     s.setDecimals(dez)
     s.setKeyboardTracking(False)

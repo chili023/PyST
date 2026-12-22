@@ -40,11 +40,14 @@ bei Vergaser die Vergaser-Felder, bei EFI die Felder „Einspritzung / ECU“.
 | Vergaser | Vergaser (Typ), Durchlass [mm], Hauptdüse, Nadeldüse / Mischrohr, Nadel, Clip-Position, Leerlaufdüse, Gemischschraube [U offen], Schieber, Schwimmerstand |
 | Einspritzung / ECU | ECU, Tune-Datei / Kalibrierung, Einspritzdüse [ccm/min], Kraftstoffdruck [bar], Drosselklappe [mm], λ-Ziel Volllast |
 | Zündung | Zündung (Typ), Zündzeitpunkt [° v. OT], Zündkerze / Wärmewert |
-| Antrieb | Primärübersetzung, Sekundär / Endübersetzung, Gang (Messgang), Variomatik, Rollengewichte [g], Kupplung / Federn, Gegendruckfeder, Riemen / Kette, Reifen / Luftdruck |
+| Antrieb | Primärübersetzung, Sekundär / Endübersetzung, Gang (Messgang), Gangübersetzung, Variomatik, Rollengewichte [g], Kupplung / Federn, Gegendruckfeder, Riemen / Kette, Reifen / Luftdruck, Reifenumfang [mm] |
 | Ein- und Auslass | Luftfilter, Ansaugstutzen / Membran, Auspuff, Krümmer / Dämpfer |
 | Kraftstoff | Kraftstoff, Öl / Mischung |
 
 Leere Felder sind erlaubt. Es zählt nur, was man einträgt.
+
+**Reifen wählen …** in der Gruppe Antrieb trägt einen Reifen mit seinem Umfang aus der Liste ein. Die Übersetzung zum
+Messen ändert das noch nicht, siehe [Übersetzung](Übersetzung.md#aus-reifen-und-gang-rechnen).
 
 ## Typischer Ablauf
 
