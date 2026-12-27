@@ -1,4 +1,4 @@
-**[PyST 1.4.2](Home.md)**
+**[PyST-Wiki](Home.md)**
 
 **Start**
 - [Installation](Installation.md)
@@ -26,3 +26,4 @@
 - [Rechenweg](Rechenweg.md)
 - [Kommandozeile](Kommandozeile.md)
 - [Fehlersuche](Fehlersuche.md)
+- [Änderungen](https://github.com/chili023/PyST/blob/main/CHANGELOG.md)

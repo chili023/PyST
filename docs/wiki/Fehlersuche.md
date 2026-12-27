@@ -120,8 +120,7 @@ Solange das Fenster der Rollen-Kalibrierung offen ist, startet kein Lauf. Assist
 
 **Ein alter Lauf oder ein Mittelwert soll ins Messdiagramm.**
 In Messen die Seitenleiste **Läufe** öffnen und oben **＋** drücken („Läufe hinzufügen“, Art z. B. „nur
-Mittelwerte“). Sind alle 5 Plätze gesperrt, zuerst ein Schloss lösen. Den Knopf „Referenz laden …“ gibt es seit 1.4.2
-nicht mehr. Siehe [Messen](Messen.md#läufe-hinzufügen).
+Mittelwerte“). Sind alle 5 Plätze gesperrt, zuerst ein Schloss lösen. Siehe [Messen](Messen.md#läufe-hinzufügen).
 
 **Klima zeigt „noch nicht gelesen“.**
 PyST liest nur zwischen den Läufen (beim START, von Hand, im Leerlauf alle 5 min bei offenem Reiter Messen). Unter
@@ -168,7 +167,7 @@ Auch dann kann der Bootloader des Geräts die Datei ablehnen. Siehe
 In `~/PyST` (Windows `C:\Users\<Name>\PyST`). Den Pfad der Datenbank zeigt Einstellungen › Verbindung unten.
 
 **Ein Mittelwert fehlt in der .pyst-Datei.**
-Das ist in 1.4.2 noch so: Mittelwerte kommen nicht in `.pyst`-Dateien. Im PDF-Bericht stehen sie (mit Band und
+Das geht noch nicht: Mittelwerte kommen nicht in `.pyst`-Dateien. Im PDF-Bericht stehen sie (mit Band und
 Quellläufen), wenn sie im Diagramm stehen, ebenso der automatische Mittelwert.
 
 **Wie lese ich alte Messungen ein (alte Software PST 3.x / LabVIEW, ältere PyST-Versionen)?**
