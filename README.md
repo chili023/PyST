@@ -1,7 +1,7 @@
 # PyST – Rollenprüfstand: PC-Software & STM32-Messelektronik
 
 Open-Source-Leistungsprüfstand (Rollenprüfstand):
-
+- **PyST 1.5.2** – Übersetzungsermittlung per Reifenumfang und Gangübersetzung.
 - **PyST 1.5.1** – PC-Software in Python/Qt für **Mac, Linux (Raspberry Pi) und Windows**.
   Rechnet wie LabVIEW 3.2.1 (an echten Läufen geprüft: gleiche Pmax und n(Pmax)), mit Datenbank für
   Fahrzeuge/Setups/Läufe, Auswerter im Stil von MegaLogViewer, PDF/CSV-Export, Import von LabVIEW-Läufen.
