@@ -38,7 +38,7 @@ Blockdiagrammen rekonstruiert. Mit denselben Parametern und Filtern liefert PyST
 - **Ende:** *n vom Gas* ist nur die Schwelle für die Ende-Erkennung. Die Kurve endet an der ersten Stelle, an der die
   Drehzahl fällt (a ≤ 0) und n über *n vom Gas* liegt.
 - **n Stop** (Erweiterung von PyST): der Lauf endet auch, sobald n ≥ *n Stop*. 0 = aus, wie LabVIEW.
-- **Laufbeginn (PyST 1.4.2):** Aufgezeichnet wird erst ab dem Drehzahlanstieg nach GO. Steigt die Motordrehzahl
+- **Laufbeginn:** Aufgezeichnet wird erst ab dem Drehzahlanstieg nach GO. Steigt die Motordrehzahl
   (Rolle × i, je Telegramm) über ein Fenster von *Start: steigt über* (Standard 1 s) robust und um mindestens *Start:
   Anstieg mind.* (Standard 150 1/min), beginnen die Daten des Laufs am **Anfang** dieses Fensters. Robust heißt: die
   Steigung nach Theil-Sen (Median aller Punktpaar-Steigungen) × Fensterlänge erreicht den Mindestanstieg, sie liegt

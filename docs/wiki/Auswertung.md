@@ -109,16 +109,15 @@ Mehrere Läufe mit demselben Setup mitteln. Das glättet Streuung von Lauf zu La
 
 Der Mittelwert ist danach ein eigener Lauf. In [Messen](Messen.md#läufe-hinzufügen) holt man ihn über **＋** in der
 Seitenleiste Läufe (Art „nur Mittelwerte“) gesperrt ins Diagramm. Dort steht er als dicke Linie mit Streuband und dient
-als Referenz für jeden neuen Lauf. Das gilt für jeden gespeicherten Mittelwert; den früheren Haken „im Messfenster als
-Referenz anbieten“ gibt es seit 1.4.2 nicht mehr.
+als Referenz für jeden neuen Lauf. Das gilt für jeden gespeicherten Mittelwert.
 
 **Schneller in Messen:** Der Haken [Ø automatisch mitteln](Messen.md#ø-automatisch-mitteln) oben in der Seitenleiste Läufe (Messen, neben **＋**)
 mittelt die Läufe im Diagramm mit gleichem Setup selbst, nach jedem Lauf neu. **speichern** an seiner Zeile legt
 denselben Mittelwert-Lauf an wie dieser Dialog (Band min–max, Raster 50 1/min, oben 300 1/min weg).
 
-**Grenzen (Stand 1.4.2):**
+**Grenzen:**
 
-- Mittelwerte kommen nicht in `.pyst`-Dateien. Im PDF-Bericht stehen sie seit 1.4.2 mit Band und Quellläufen.
+- Mittelwerte kommen nicht in `.pyst`-Dateien. Im PDF-Bericht stehen sie mit Band und Quellläufen.
 - Für Mittelwerte gibt es keine Rohdaten-CSV (nur die gemittelten Kurven).
 - Einen Mittelwert kann man nicht noch einmal mitteln.
 

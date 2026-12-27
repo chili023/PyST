@@ -1,6 +1,6 @@
 # Firmware und Updates
 
-Unter **Einstellungen › Software & Firmware** (bis 1.4.1: „Firmware“) zeigt PyST die eigene Version und spielt die
+Unter **Einstellungen › Software & Firmware** zeigt PyST die eigene Version und spielt die
 Firmware der Messelektronik auf. Quelle der Firmware ist das öffentliche Firmware-Repo: **GitHub chili023/PyST ›
 firmware** (Branch `firmware`). Alternativ geht eine eigene Datei.
 
@@ -84,7 +84,7 @@ Aus welchem Branch von GitHub chili023/PyST PyST nach Neuem sucht:
 | **Software (PyST)** | `main` | Branch, in dem PyST nach einer neueren Programmversion sucht (Kachel PyST) |
 | **Firmware** | `firmware` | Branch mit `manifest.json` und den Firmware-Dateien |
 
-- Branch wählen oder eintippen, z.B. `release/1.4.2` zum Testen einer Vorabversion. **Branches laden** holt die Liste
+- Branch wählen oder eintippen, z.B. `release/1.5.2` zum Testen einer Vorabversion. **Branches laden** holt die Liste
   von GitHub, **Standard** stellt beide zurück. PyST merkt sich die Wahl (`"update_zweig"` in `einstellungen.json`)
   und sucht sofort neu; in der Kopfzeile steht die Quelle.
 - Firmware aus einem anderen Branch wird genauso geprüft wie sonst: Größe, SHA-256, Signatur und bekannter Schlüssel
