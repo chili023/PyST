@@ -96,7 +96,7 @@ class PlugDialog(QtWidgets.QDialog):
         self.auto_lauf.setChecked(cfg.auto_lauf)
         self.auto_dauer = QtWidgets.QCheckBox("während der Dauermessung ein")
         self.auto_dauer.setChecked(cfg.auto_dauer)
-        self.nachlauf = QtWidgets.QDoubleSpinBox()
+        self.nachlauf = ew.ZahlFeld()
         self.nachlauf.setRange(0, 3600)
         self.nachlauf.setSuffix(" s")
         self.nachlauf.setValue(cfg.nachlauf_s)
@@ -226,7 +226,7 @@ class WerteFormular(QtWidgets.QWidget):
             w.setRange(art[1], art[2])
             return w
         if art[0] == "x10":
-            w = QtWidgets.QDoubleSpinBox()
+            w = ew.ZahlFeld()
             w.setDecimals(1)
             w.setSingleStep(0.5)
             w.setRange(art[1] / 10, art[2] / 10)

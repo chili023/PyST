@@ -29,6 +29,7 @@ from PySide6 import QtCore, QtWidgets
 
 from . import physics
 from . import theme
+from .einst_widgets import ZahlFeld
 from .ausrollen import KALIB_KEY, AusrollErgebnis, Aufteilung, RollenKalibrierung, aufteilen, verlust_ps
 from .runner import COAST_N_ENDE, COAST_T_MAX
 
@@ -262,7 +263,7 @@ class KalibPage(QtWidgets.QScrollArea):
         self.an.setChecked(bool(self.cfg.get("an", False)))
         self.an.setStyleSheet("font-weight: 600;")
         gl.addRow(self.an)
-        self.n_ende = QtWidgets.QDoubleSpinBox()
+        self.n_ende = ZahlFeld()
         self.n_ende.setRange(0, 30000)
         self.n_ende.setDecimals(0)
         self.n_ende.setSingleStep(250)
@@ -270,7 +271,7 @@ class KalibPage(QtWidgets.QScrollArea):
         self.n_ende.setKeyboardTracking(False)
         self.n_ende.setMaximumWidth(140)
         gl.addRow("Ausrollen bis Motordrehzahl (Rolle × i) [1/min], 0 = bis Stillstand", self.n_ende)
-        self.t_max = QtWidgets.QDoubleSpinBox()
+        self.t_max = ZahlFeld()
         self.t_max.setRange(5, 900)
         self.t_max.setDecimals(0)
         self.t_max.setSuffix(" s")

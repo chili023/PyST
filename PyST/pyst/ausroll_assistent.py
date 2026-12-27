@@ -45,6 +45,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from . import __version__, ausrollen, physics, storage, theme
+from .einst_widgets import ZahlFeld
 from .kacheln import ZonenBalken, zahl
 from .kalib_page import VerlustDiagramm, werte_html
 from .runner import COAST_N_ENDE, COAST_STILL_S, COAST_T_MAX
@@ -393,7 +394,7 @@ class AusrollAssistent(QtWidgets.QDialog):
         lab = self._label(17, True)
         lab.setText("Ziel Rolle")
         zeile.addWidget(lab)
-        self.ziel = QtWidgets.QDoubleSpinBox()
+        self.ziel = ZahlFeld()
         self.ziel.setRange(200, 5000)
         self.ziel.setDecimals(0)
         self.ziel.setSingleStep(50)

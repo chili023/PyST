@@ -257,3 +257,22 @@ class WastedSpark(QtWidgets.QCheckBox):
         self.blockSignals(False)
         self.setText(self.TEXT if st != QtCore.Qt.PartiallyChecked else
                      f"Wasted Spark – eingestellt sind {v:g} Imp/U".replace(".", ","))
+
+
+class ZahlFeld(QtWidgets.QDoubleSpinBox):
+    """Zahlenfeld mit Nachkommastellen, das Punkt und Komma als Dezimalzeichen nimmt. Das Qt-Feld kennt nur das Zeichen
+    der Systemsprache: Auf einem deutschen Rechner wurde aus getipptem „7.84“ still 78,000. Felder ohne
+    Nachkommastellen bleiben unberuehrt („8.000“ soll nicht 8 werden)."""
+
+    def _dezimal(self, text: str) -> str:
+        dez = self.locale().decimalPoint()
+        anders = "." if dez == "," else ","
+        if self.decimals() > 0 and dez not in text and text.count(anders) == 1:
+            return text.replace(anders, dez)
+        return text
+
+    def validate(self, text: str, pos: int):
+        return super().validate(self._dezimal(text), pos)
+
+    def valueFromText(self, text: str) -> float:
+        return super().valueFromText(self._dezimal(text))

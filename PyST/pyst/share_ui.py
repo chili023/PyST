@@ -10,6 +10,7 @@ from typing import Dict, List
 
 from PySide6 import QtWidgets
 
+from .einst_widgets import ZahlFeld
 from .physics import DynoParams
 
 FORMAT_PYST, FORMAT_FOLDER, FORMAT_HTML = 0, 1, 2
@@ -92,7 +93,7 @@ class ImportParamsDialog(QtWidgets.QDialog):
         form = QtWidgets.QFormLayout()
         self.fields = {}
         for key, label, lo, hi, dec in IMPORT_FIELDS:
-            sp = QtWidgets.QDoubleSpinBox()
+            sp = ZahlFeld()
             sp.setRange(lo, hi)
             sp.setDecimals(dec)
             sp.setValue(float(getattr(current, key)))

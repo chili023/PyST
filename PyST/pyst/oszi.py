@@ -23,6 +23,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import diag as dg
 from . import theme
+from .einst_widgets import ZahlFeld
 from .kv_dialog import KvDialog
 from .physics import DynoParams
 from .recorder import Recorder
@@ -407,7 +408,7 @@ class OsziPage(QtWidgets.QWidget):
             form.addWidget(cb, r, 0)
             self.trig_checks[kind] = cb
             if key:
-                sp = QtWidgets.QDoubleSpinBox()
+                sp = ZahlFeld()
                 sp.setRange(lo, hi)
                 sp.setDecimals(1)
                 sp.setValue(float(cfg.get(key, default)))
@@ -427,7 +428,7 @@ class OsziPage(QtWidgets.QWidget):
         self.thr_dir = QtWidgets.QComboBox()
         self.thr_dir.addItems([">", "<"])
         self.thr_dir.setCurrentIndex(0 if cfg.get("schwelle_ueber", True) else 1)
-        self.thr_val = QtWidgets.QDoubleSpinBox()
+        self.thr_val = ZahlFeld()
         self.thr_val.setRange(-1e6, 1e6)
         self.thr_val.setDecimals(2)
         self.thr_val.setValue(float(cfg.get("schwelle", 10000.0)))
@@ -450,8 +451,8 @@ class OsziPage(QtWidgets.QWidget):
         self.trig_mode.currentIndexChanged.connect(self._trigger_changed)
         form.addWidget(self.trig_mode, r, 1, 1, 2)
         r += 1
-        self.pre_s = QtWidgets.QDoubleSpinBox()
-        self.post_s = QtWidgets.QDoubleSpinBox()
+        self.pre_s = ZahlFeld()
+        self.post_s = ZahlFeld()
         for sp, key, d in ((self.pre_s, "vorlauf", 2.0), (self.post_s, "nachlauf", 2.0)):
             sp.setRange(0.1, 600)
             sp.setDecimals(1)
@@ -504,7 +505,7 @@ class OsziPage(QtWidgets.QWidget):
         self.b_edge.addItem("fallend", "F")
         self.b_edge.addItem("steigend", "R")
         self.b_edge.addItem("beide (Pulsbreite)", "B")
-        self.b_trig = QtWidgets.QDoubleSpinBox()
+        self.b_trig = ZahlFeld()
         self.b_trig.setRange(0, 1000)
         self.b_trig.setValue(20)
         self.b_trig.setSuffix(" %")
